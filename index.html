@@ -37,7 +37,7 @@
   </header>
 
   <form onsubmit="procesarPatente(event)" class="card flex flex-col sm:flex-row gap-3">
-    <input id="patente" autocomplete="off" placeholder="Patente, modelo o color" oninput="render()" class="inp flex-1 text-xl font-mono uppercase" />
+    <input id="patente" autocomplete="off" placeholder="Patente, nombre, modelo o color" oninput="render()" class="inp flex-1 text-xl font-mono uppercase" />
     <button class="btn !bg-emerald-600">Buscar / operar</button>
   </form>
 
@@ -62,13 +62,30 @@
   <div class="box">
     <h2 class="text-lg font-bold">Ingreso · <span id="ingPatente" class="font-mono text-emerald-400"></span></h2>
     <div class="grid grid-cols-2 gap-3">
-      <label class="lbl">Tipo<select id="ingTipo" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
-      <label class="lbl">Modalidad<select id="ingModalidad" class="inp"><option value="hora">Por hora</option><option value="estadia">Estadía</option></select></label>
+      <label class="lbl">Tipo<select id="ingTipo" onchange="toggleAdelanto()" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
+      <label class="lbl">Modalidad<select id="ingModalidad" onchange="toggleAdelanto()" class="inp"><option value="hora">Por hora</option><option value="estadia">Estadía</option></select></label>
       <label class="lbl">Cochera (opcional)<input id="ingCochera" type="number" min="1" class="inp" /></label>
       <label class="text-sm flex items-center gap-2"><input id="ingLlave" type="checkbox" /> Dejó llave</label>
       <label class="lbl">Modelo<input id="ingModelo" class="inp" /></label>
       <label class="lbl">Color<input id="ingColor" class="inp" /></label>
     </div>
+
+    <div id="ingDatosEstadia" class="hidden space-y-3 border-t border-slate-800 pt-3">
+      <div class="grid grid-cols-2 gap-3">
+        <label class="lbl">Nombre<input id="ingNombre" class="inp" placeholder="Ej: Juan Pérez" /></label>
+        <label class="lbl">Teléfono<input id="ingTelefono" class="inp" placeholder="Ej: 223..." /></label>
+      </div>
+      <label class="text-sm flex items-center gap-2">
+        <input id="ingPagaAdelantado" type="checkbox" onchange="toggleAdelanto()" /> Paga estadía por adelantado
+      </label>
+      <div id="ingAdelantoBox" class="hidden grid grid-cols-2 gap-3">
+        <label class="lbl">Monto ($)<input id="ingAdelantoMonto" type="number" min="0" class="inp font-bold" /></label>
+        <label class="lbl">Método<select id="ingAdelantoMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / MP</option></select></label>
+      </div>
+    </div>
+
+    <label class="lbl">Observaciones<textarea id="ingObs" rows="2" class="inp" placeholder="Ej: deja bolso, golpe en puerta, no mover..."></textarea></label>
+
     <div class="flex justify-end gap-2">
       <button onclick="modal('modalIngreso', false)" class="btn">Cancelar</button>
       <button onclick="confirmarIngreso()" class="btn !bg-emerald-600">Guardar</button>
@@ -76,17 +93,41 @@
   </div>
 </div>
 
+<!-- Editar -->
+<div id="modalEditar" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Editar vehículo</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="lbl">Patente<input id="edPatente" class="inp font-mono uppercase" /></label>
+      <label class="lbl">Tipo<select id="edTipo" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
+      <label class="lbl">Modalidad<select id="edModalidad" class="inp"><option value="hora">Por hora</option><option value="estadia">Estadía</option></select></label>
+      <label class="lbl">Cochera (opcional)<input id="edCochera" type="number" min="1" class="inp" /></label>
+      <label class="lbl">Modelo<input id="edModelo" class="inp" /></label>
+      <label class="lbl">Color<input id="edColor" class="inp" /></label>
+      <label class="lbl">Nombre<input id="edNombre" class="inp" /></label>
+      <label class="lbl">Teléfono<input id="edTelefono" class="inp" /></label>
+    </div>
+    <label class="text-sm flex items-center gap-2"><input id="edLlave" type="checkbox" /> Dejó llave</label>
+    <label class="lbl">Observaciones<textarea id="edObs" rows="2" class="inp"></textarea></label>
+    <div class="flex justify-end gap-2">
+      <button onclick="modal('modalEditar', false)" class="btn">Cancelar</button>
+      <button onclick="guardarEdicion()" class="btn !bg-indigo-600">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
 <!-- Cobro -->
 <div id="modalCobro" class="modal">
   <div class="box">
-    <h2 class="text-lg font-bold">Cobrar · <span id="cobPatente" class="font-mono text-amber-400"></span></h2>
+    <h2 class="text-lg font-bold">Cobrar / Salir · <span id="cobPatente" class="font-mono text-amber-400"></span></h2>
     <p id="cobDetalle" class="text-sm text-slate-300"></p>
-    <label class="lbl">Monto ($)<input id="cobMonto" type="number" min="0" class="inp text-lg font-bold" /></label>
+    <p id="cobAdelantoInfo" class="hidden text-xs text-emerald-400 font-bold"></p>
+    <label class="lbl">Monto a cobrar ahora ($)<input id="cobMonto" type="number" min="0" class="inp text-lg font-bold" /></label>
     <label class="lbl">Método<select id="cobMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / Mercado Pago</option></select></label>
-    <label class="text-sm flex items-center gap-2"><input id="cobOk" type="checkbox" /> Recibí el pago y entrego el vehículo</label>
+    <label class="text-sm flex items-center gap-2"><input id="cobOk" type="checkbox" /> Confirmo el pago / entrega del vehículo</label>
     <div class="flex justify-end gap-2">
       <button onclick="modal('modalCobro', false)" class="btn">Cancelar</button>
-      <button onclick="confirmarCobro()" class="btn !bg-amber-600">Cobrar</button>
+      <button onclick="confirmarCobro()" class="btn !bg-amber-600">Finalizar</button>
     </div>
   </div>
 </div>
@@ -117,7 +158,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], cajaHoy = [], tab = "hora", pendiente = "", cobro = null, timer;
+let db, config, activos = [], cajaHoy = [], tab = "hora", pendiente = "", cobro = null, editId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -125,6 +166,14 @@ const pesos = (n) => new Intl.NumberFormat("es-AR", { style: "currency", currenc
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hora = (f) => new Date(f).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
 const fechaHora = (f) => new Date(f).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function waLink(tel, patente) {
+  const num = String(tel || "").replace(/\D/g, "");
+  if (!num) return "";
+  const full = num.startsWith("54") ? num : "549" + num;
+  const txt = encodeURIComponent(`Hola, te escribimos de la cochera por el vehículo ${patente}.`);
+  return `https://wa.me/${full}?text=${txt}`;
+}
 
 function conectar(clave) {
   db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { "x-clave": clave } } });
@@ -148,14 +197,27 @@ async function entrar(e) {
 async function cargarTodo() {
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
-  const [c, a, f] = await Promise.all([
+  const hoyIso = hoy.toISOString();
+  const [c, a, f, ad] = await Promise.all([
     db.from("configuracion").select("*").eq("id", 1).single(),
     db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false }),
-    db.from("movimientos").select("*").eq("estado", "finalizado").gte("hora_egreso", hoy.toISOString()).order("hora_egreso", { ascending: false })
+    db.from("movimientos").select("*").eq("estado", "finalizado").gte("hora_egreso", hoyIso).order("hora_egreso", { ascending: false }),
+    db.from("movimientos").select("*").gt("monto_adelantado", 0).gte("fecha_adelanto", hoyIso).order("fecha_adelanto", { ascending: false })
   ]);
-  const error = c.error || a.error || f.error;
+  const error = c.error || a.error || f.error || ad.error;
   if (error) return console.error(error);
-  config = c.data; activos = a.data; cajaHoy = f.data;
+  config = c.data; activos = a.data;
+
+  const items = [];
+  ad.data.forEach(x => items.push({
+    patente: x.patente, modalidad: "adelanto estadía", fecha: x.fecha_adelanto,
+    metodo: x.metodo_adelanto, monto: Number(x.monto_adelantado)
+  }));
+  f.data.filter(x => Number(x.monto_cobrado) > 0 || Number(x.monto_adelantado) === 0).forEach(x => items.push({
+    patente: x.patente, modalidad: Number(x.monto_adelantado) > 0 ? "excedente / saldo" : x.modalidad,
+    fecha: x.hora_egreso, metodo: x.metodo_pago, monto: Number(x.monto_cobrado)
+  }));
+  cajaHoy = items.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
   render();
 }
 
@@ -172,15 +234,21 @@ function calcular(mov, ahora = new Date()) {
   const cam = mov.tipo_vehiculo === "camioneta";
   const ph = Number(cam ? config.hora_camioneta : config.hora_auto);
   const pe = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+  const adel = Number(mov.monto_adelantado || 0);
   if (mov.modalidad === "estadia") {
     const diff = (ahora - new Date(mov.hora_vencimiento)) / 60000;
     const extra = diff > tol ? Math.ceil((diff - tol) / 60) : 0;
-    return { total: pe + extra * ph, resumen: extra ? `Estadía + ${extra} h excedente` : "Estadía en término" };
+    const total = pe + extra * ph;
+    const saldo = Math.max(0, total - adel);
+    return {
+      total, adel, saldo,
+      resumen: extra ? `Estadía + ${extra} h excedente` : (adel > 0 ? "Estadía paga en término" : "Estadía en término")
+    };
   }
   const min = Math.max(0, (ahora - new Date(mov.hora_ingreso)) / 60000);
-  if (min <= tol) return { total: 0, resumen: `En tolerancia (${Math.floor(min)} min)` };
+  if (min <= tol) return { total: 0, adel: 0, saldo: 0, resumen: `En tolerancia (${Math.floor(min)} min)` };
   const horas = Math.max(1, Math.ceil(min / 60));
-  return { total: horas * ph, resumen: `${horas} h × ${pesos(ph)}` };
+  return { total: horas * ph, adel: 0, saldo: horas * ph, resumen: `${horas} h × ${pesos(ph)}` };
 }
 
 function render() {
@@ -195,30 +263,54 @@ function render() {
 
   let filas, titulos;
   if (tab === "caja") {
-    const suma = (m) => cajaHoy.filter(x => x.metodo_pago === m).reduce((s, x) => s + Number(x.monto_cobrado), 0);
+    const suma = (m) => cajaHoy.filter(x => x.metodo === m).reduce((s, x) => s + Number(x.monto), 0);
     const ef = suma("efectivo"), tr = suma("transferencia");
     $("totales").textContent = `Efectivo: ${pesos(ef)} · Transferencia: ${pesos(tr)} · Total: ${pesos(ef + tr)}`;
-    titulos = ["Patente","Modalidad","Egreso","Método","Cobrado"];
-    filas = cajaHoy.map(x => `<tr><td class="font-mono font-bold">${esc(x.patente)}</td><td>${x.modalidad}</td><td>${hora(x.hora_egreso)}</td><td>${x.metodo_pago}</td><td>${pesos(x.monto_cobrado)}</td></tr>`);
+    titulos = ["Patente","Concepto","Hora","Método","Cobrado"];
+    filas = cajaHoy.map(x => `<tr><td class="font-mono font-bold">${esc(x.patente)}</td><td>${esc(x.modalidad)}</td><td>${hora(x.fecha)}</td><td>${esc(x.metodo)}</td><td>${pesos(x.monto)}</td></tr>`);
   } else {
-    titulos = ["Vehículo","Cochera","Llave","Ingreso / Venc.","Importe",""];
+    titulos = ["Vehículo / Cliente","Cochera","Llave","Ingreso / Venc.","Importe","Acciones"];
     filas = activos
       .filter(m => m.modalidad === tab)
-      .filter(m => !texto || (pat && m.patente.includes(pat)) || `${m.modelo || ""} ${m.color || ""}`.toLowerCase().includes(texto))
+      .filter(m => !texto || (pat && m.patente.includes(pat)) || `${m.modelo || ""} ${m.color || ""} ${m.cliente_nombre || ""} ${m.observaciones || ""}`.toLowerCase().includes(texto))
       .map(m => {
         const c = calcular(m);
+        const wa = waLink(m.cliente_telefono, m.patente);
         return `<tr>
-          <td><b class="font-mono">${esc(m.patente)}</b><div class="text-xs text-slate-400">${esc([m.tipo_vehiculo, m.modelo, m.color].filter(Boolean).join(" · "))}</div></td>
+          <td>
+            <b class="font-mono">${esc(m.patente)}</b>
+            <div class="text-xs text-slate-400">${esc([m.tipo_vehiculo, m.modelo, m.color].filter(Boolean).join(" · "))}</div>
+            ${m.cliente_nombre || m.cliente_telefono ? `<div class="text-xs text-indigo-300 mt-1">${esc(m.cliente_nombre || "")}${m.cliente_telefono ? ` · ${esc(m.cliente_telefono)}` : ""}${wa ? ` <a href="${wa}" target="_blank" class="underline text-emerald-400 ml-1">WA</a>` : ""}</div>` : ""}
+            ${m.observaciones ? `<div class="text-xs text-amber-200/80 mt-0.5">📝 ${esc(m.observaciones)}</div>` : ""}
+          </td>
           <td>${m.nro_cochera ? "#" + m.nro_cochera : "Tetris"}</td>
           <td>${m.dejo_llave ? "Sí" : "No"}</td>
           <td class="text-xs">${fechaHora(m.hora_ingreso)}${m.hora_vencimiento ? `<div class="text-amber-300">Vence ${fechaHora(m.hora_vencimiento)}</div>` : ""}</td>
-          <td><b>${pesos(c.total)}</b><div class="text-xs text-slate-400">${c.resumen}</div></td>
-          <td><button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600">Cobrar</button></td>
+          <td>
+            <b>${pesos(c.saldo)}</b>
+            <div class="text-xs text-slate-400">${c.resumen}</div>
+            ${c.adel > 0 ? `<div class="text-xs text-emerald-400">Adelanto: ${pesos(c.adel)}</div>` : ""}
+          </td>
+          <td class="flex flex-wrap gap-2">
+            <button onclick="abrirEditar('${m.id}')" class="btn !px-3">Editar</button>
+            <button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600 !px-3">${c.saldo === 0 && c.adel > 0 ? "Salir" : "Cobrar"}</button>
+          </td>
         </tr>`;
       });
   }
   $("thead").innerHTML = `<tr>${titulos.map(t => `<th>${t}</th>`).join("")}</tr>`;
   $("tbody").innerHTML = filas.join("") || `<tr><td colspan="6" class="text-center text-slate-500">Sin registros.</td></tr>`;
+}
+
+function toggleAdelanto() {
+  const esEst = $("ingModalidad").value === "estadia";
+  $("ingDatosEstadia").classList.toggle("hidden", !esEst);
+  const paga = esEst && $("ingPagaAdelantado").checked;
+  $("ingAdelantoBox").classList.toggle("hidden", !paga);
+  if (paga) {
+    const cam = $("ingTipo").value === "camioneta";
+    $("ingAdelantoMonto").value = cam ? config.estadia_camioneta : config.estadia_auto;
+  }
 }
 
 function procesarPatente(e) {
@@ -233,9 +325,11 @@ function procesarPatente(e) {
   $("ingPatente").textContent = p;
   $("ingTipo").value = "auto";
   $("ingModalidad").value = "hora";
-  $("ingCochera").value = $("ingModelo").value = $("ingColor").value = "";
+  $("ingCochera").value = $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
   $("ingCochera").max = config.capacidad_total;
-  $("ingLlave").checked = false;
+  $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
+  $("ingAdelantoMetodo").value = "efectivo";
+  toggleAdelanto();
   modal("modalIngreso", true);
 }
 
@@ -244,6 +338,10 @@ async function confirmarIngreso() {
   const modalidad = $("ingModalidad").value;
   const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
   if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  const pagaAdel = modalidad === "estadia" && $("ingPagaAdelantado").checked;
+  const montoAdel = pagaAdel ? Number($("ingAdelantoMonto").value || 0) : 0;
+  if (pagaAdel && montoAdel <= 0) return alert("Ingresá un monto de adelanto válido");
+
   const { error } = await db.from("movimientos").insert({
     patente: pendiente,
     tipo_vehiculo: $("ingTipo").value,
@@ -252,6 +350,12 @@ async function confirmarIngreso() {
     dejo_llave: $("ingLlave").checked,
     modelo: $("ingModelo").value.trim() || null,
     color: $("ingColor").value.trim() || null,
+    cliente_nombre: $("ingNombre").value.trim() || null,
+    cliente_telefono: $("ingTelefono").value.trim() || null,
+    observaciones: $("ingObs").value.trim() || null,
+    monto_adelantado: montoAdel,
+    metodo_adelanto: pagaAdel ? $("ingAdelantoMetodo").value : null,
+    fecha_adelanto: pagaAdel ? ahora.toISOString() : null,
     hora_ingreso: ahora.toISOString(),
     hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora).toISOString() : null
   });
@@ -261,21 +365,68 @@ async function confirmarIngreso() {
   await cargarTodo();
 }
 
+function abrirEditar(id) {
+  const m = activos.find(x => x.id === id);
+  if (!m) return;
+  editId = id;
+  $("edPatente").value = m.patente;
+  $("edTipo").value = m.tipo_vehiculo;
+  $("edModalidad").value = m.modalidad;
+  $("edCochera").value = m.nro_cochera || "";
+  $("edCochera").max = config.capacidad_total;
+  $("edModelo").value = m.modelo || "";
+  $("edColor").value = m.color || "";
+  $("edNombre").value = m.cliente_nombre || "";
+  $("edTelefono").value = m.cliente_telefono || "";
+  $("edLlave").checked = !!m.dejo_llave;
+  $("edObs").value = m.observaciones || "";
+  modal("modalEditar", true);
+}
+
+async function guardarEdicion() {
+  const m = activos.find(x => x.id === editId);
+  if (!m) return;
+  const p = normalizar($("edPatente").value);
+  if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(p)) return alert("Patente no válida");
+  const nro = $("edCochera").value ? Number($("edCochera").value) : null;
+  if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  const mod = $("edModalidad").value;
+  const cambios = {
+    patente: p,
+    tipo_vehiculo: $("edTipo").value,
+    modalidad: mod,
+    nro_cochera: nro,
+    modelo: $("edModelo").value.trim() || null,
+    color: $("edColor").value.trim() || null,
+    cliente_nombre: $("edNombre").value.trim() || null,
+    cliente_telefono: $("edTelefono").value.trim() || null,
+    dejo_llave: $("edLlave").checked,
+    observaciones: $("edObs").value.trim() || null,
+    hora_vencimiento: mod === "estadia" ? (m.hora_vencimiento || vencimiento(new Date(m.hora_ingreso)).toISOString()) : null
+  };
+  const { error } = await db.from("movimientos").update(cambios).eq("id", editId);
+  if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
+  modal("modalEditar", false);
+  await cargarTodo();
+}
+
 function abrirCobro(id) {
   const mov = activos.find(m => m.id === id);
   if (!mov) return;
   const c = calcular(mov);
-  cobro = { id, total: c.total, fecha: new Date() };
+  cobro = { id, total: c.total, saldo: c.saldo, fecha: new Date() };
   $("cobPatente").textContent = mov.patente;
   $("cobDetalle").textContent = `${mov.tipo_vehiculo} · ${c.resumen}`;
-  $("cobMonto").value = c.total;
+  $("cobAdelantoInfo").classList.toggle("hidden", c.adel <= 0);
+  $("cobAdelantoInfo").textContent = `Ya abonó por adelantado: ${pesos(c.adel)} · Total: ${pesos(c.total)}`;
+  $("cobMonto").value = c.saldo;
   $("cobMetodo").value = "efectivo";
   $("cobOk").checked = false;
   modal("modalCobro", true);
 }
 
 async function confirmarCobro() {
-  if (!$("cobOk").checked) return alert("Marcá la confirmación de pago");
+  if (!$("cobOk").checked) return alert("Marcá la confirmación");
   const monto = Number($("cobMonto").value);
   if ($("cobMonto").value === "" || monto < 0) return alert("Monto no válido");
   const { data, error } = await db.from("movimientos").update({
@@ -287,7 +438,7 @@ async function confirmarCobro() {
     estado: "finalizado"
   }).eq("id", cobro.id).eq("estado", "adentro").select();
   if (error) return alert("Error: " + error.message);
-  if (!data.length) alert("Ese vehículo ya había sido cobrado");
+  if (!data.length) alert("Ese vehículo ya había sido finalizado");
   $("patente").value = "";
   modal("modalCobro", false);
   await cargarTodo();
