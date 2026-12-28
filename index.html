@@ -44,6 +44,7 @@
   <div class="flex flex-wrap gap-2">
     <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
     <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
+    <button id="tab-mapa" onclick="cambiarTab('mapa')" class="btn">Mapa</button>
     <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
   </div>
 
@@ -57,7 +58,17 @@
     <div id="totales" class="text-sm font-bold"></div>
   </div>
 
-  <div class="card overflow-x-auto !p-0">
+  <!-- Mapa visual de cocheras (solo en pestaña Mapa) -->
+  <div id="mapaContainer" class="hidden card space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+      <span>Tocá una <b class="text-emerald-400">libre</b> para ingresar o una <b class="text-rose-400">ocupada</b> para cobrar / salir.</span>
+      <span id="mapaTetris"></span>
+    </div>
+    <div id="mapaGrid" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3"></div>
+  </div>
+
+  <!-- Tabla -->
+  <div id="tablaContainer" class="card overflow-x-auto !p-0">
     <table class="w-full text-left text-sm">
       <thead id="thead" class="text-slate-400 text-xs uppercase"></thead>
       <tbody id="tbody" class="divide-y divide-slate-800"></tbody>
@@ -69,7 +80,11 @@
 <div id="modalIngreso" class="modal">
   <div class="box">
     <h2 class="text-lg font-bold">Ingreso · <span id="ingPatente" class="font-mono text-emerald-400"></span></h2>
-    
+
+    <div id="ingPatenteInputWrap" class="hidden">
+      <label class="lbl">Patente<input id="ingPatenteInput" class="inp font-mono uppercase text-lg" placeholder="Ej: AB123CD" oninput="this.value = this.value.toUpperCase()" /></label>
+    </div>
+
     <!-- Cartel de historial de la patente -->
     <div id="ingHistorial" class="hidden rounded-xl bg-slate-950 border border-indigo-500/40 p-3 text-xs space-y-1">
       <p id="ingVisitas" class="font-bold text-indigo-300"></p>
@@ -125,9 +140,32 @@
     </div>
     <label class="text-sm flex items-center gap-2"><input id="edLlave" type="checkbox" /> Dejó llave</label>
     <label class="lbl">Observaciones<textarea id="edObs" rows="2" class="inp"></textarea></label>
+    <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800">
+      <button onclick="anularIngreso()" class="btn !bg-rose-700 hover:!bg-rose-600 text-xs">Anular ingreso</button>
+      <div class="flex gap-2">
+        <button onclick="modal('modalEditar', false)" class="btn">Cancelar</button>
+        <button onclick="guardarEdicion()" class="btn !bg-indigo-600">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Renovar / Sumar Estadía -->
+<div id="modalRenovar" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Sumar estadías · <span id="renPatente" class="font-mono text-indigo-400"></span></h2>
+    <p id="renInfo" class="text-xs text-slate-300"></p>
+    <label class="lbl">Cantidad de estadías a sumar<input id="renCant" type="number" min="1" value="1" oninput="actualizarCalcRenovar()" class="inp font-bold text-lg" /></label>
+    <label class="text-sm flex items-center gap-2">
+      <input id="renPaga" type="checkbox" checked onchange="actualizarCalcRenovar()" /> Las paga ahora (suma a la caja de hoy)
+    </label>
+    <div id="renPagoBox" class="space-y-2">
+      <p id="renCalc" class="text-sm font-bold text-emerald-400"></p>
+      <label class="lbl">Método<select id="renMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / MP</option></select></label>
+    </div>
     <div class="flex justify-end gap-2">
-      <button onclick="modal('modalEditar', false)" class="btn">Cancelar</button>
-      <button onclick="guardarEdicion()" class="btn !bg-indigo-600">Guardar cambios</button>
+      <button onclick="modal('modalRenovar', false)" class="btn">Cancelar</button>
+      <button onclick="confirmarRenovar()" class="btn !bg-indigo-600">Confirmar</button>
     </div>
   </div>
 </div>
@@ -174,7 +212,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], cajaDia = [], tab = "hora", pendiente = "", cobro = null, editId = null, timer;
+let db, config, activos = [], cajaDia = [], tab = "hora", pendiente = "", cobro = null, editId = null, renId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -296,8 +334,38 @@ function render() {
   $("countHora").textContent = activos.filter(m => m.modalidad === "hora").length;
   $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
   $("ocupacion").textContent = `${activos.length} / ${config.capacidad_total} ocupadas`;
-  ["hora","estadia","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
+  ["hora","estadia","mapa","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
+
   $("cajaHeader").classList.toggle("hidden", tab !== "caja");
+  $("mapaContainer").classList.toggle("hidden", tab !== "mapa");
+  $("tablaContainer").classList.toggle("hidden", tab === "mapa");
+
+  if (tab === "mapa") {
+    const sinAsignar = activos.filter(m => !m.nro_cochera).length;
+    $("mapaTetris").textContent = sinAsignar ? `Sin número (Tetris): ${sinAsignar}` : "";
+    const cards = [];
+    for (let i = 1; i <= Number(config.capacidad_total); i++) {
+      const m = activos.find(x => Number(x.nro_cochera) === i);
+      if (m) {
+        const esEst = m.modalidad === "estadia";
+        cards.push(`<button onclick="abrirCobro('${m.id}')" class="rounded-xl p-3 text-left border transition ${esEst ? "bg-amber-950/70 border-amber-600/60 hover:bg-amber-900/70" : "bg-rose-950/70 border-rose-600/60 hover:bg-rose-900/70"}">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-300">#${i}</span>
+            <span class="text-xs">${m.dejo_llave ? "🔑" : ""}</span>
+          </div>
+          <div class="font-mono font-bold text-sm mt-1">${esc(m.patente)}</div>
+          <div class="text-[11px] text-slate-300 truncate">${esc(m.modalidad === "estadia" ? (m.cliente_nombre || "Estadía") : "Por hora")}</div>
+        </button>`);
+      } else {
+        cards.push(`<button onclick="abrirIngresoDesdeMapa(${i})" class="rounded-xl p-3 text-left border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition">
+          <span class="text-xs font-bold text-emerald-400">#${i}</span>
+          <div class="text-xs text-emerald-300/80 mt-2">Libre</div>
+        </button>`);
+      }
+    }
+    $("mapaGrid").innerHTML = cards.join("");
+    return;
+  }
 
   let filas, titulos;
   if (tab === "caja") {
@@ -337,6 +405,7 @@ function render() {
             ${c.adel > 0 ? `<div class="text-xs text-emerald-400">Adelanto: ${pesos(c.adel)}</div>` : ""}
           </td>
           <td class="flex flex-wrap gap-2">
+            ${m.modalidad === "estadia" ? `<button onclick="abrirRenovar('${m.id}')" class="btn !bg-indigo-700 hover:!bg-indigo-600 !px-3">+ Días</button>` : ""}
             <button onclick="abrirEditar('${m.id}')" class="btn !px-3">Editar</button>
             <button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600 !px-3">${c.saldo === 0 && c.adel > 0 ? "Salir" : "Cobrar"}</button>
           </td>
@@ -360,6 +429,26 @@ function toggleAdelanto() {
   }
 }
 
+function abrirIngresoDesdeMapa(nro) {
+  if (activos.length >= config.capacidad_total) return alert("Cochera llena");
+  pendiente = "";
+  $("ingPatente").textContent = `Cochera #${nro}`;
+  $("ingPatenteInputWrap").classList.remove("hidden");
+  $("ingPatenteInput").value = "";
+  $("ingTipo").value = "auto";
+  $("ingModalidad").value = "hora";
+  $("ingCochera").value = nro;
+  $("ingCochera").max = config.capacidad_total;
+  $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
+  $("ingCantEstadias").value = 1;
+  $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
+  $("ingAdelantoMetodo").value = "efectivo";
+  $("ingHistorial").classList.add("hidden");
+  $("ingUltimaObs").classList.add("hidden");
+  toggleAdelanto();
+  modal("modalIngreso", true);
+}
+
 async function procesarPatente(e) {
   e.preventDefault();
   const p = normalizar($("patente").value);
@@ -370,6 +459,7 @@ async function procesarPatente(e) {
   if (activos.length >= config.capacidad_total) return alert("Cochera llena");
   pendiente = p;
   $("ingPatente").textContent = p;
+  $("ingPatenteInputWrap").classList.add("hidden");
   $("ingTipo").value = "auto";
   $("ingModalidad").value = "hora";
   $("ingCochera").value = $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
@@ -382,7 +472,6 @@ async function procesarPatente(e) {
   toggleAdelanto();
   modal("modalIngreso", true);
 
-  // Consultar historial de la patente en Supabase
   const { data: hist, error } = await db
     .from("movimientos")
     .select("*")
@@ -397,7 +486,6 @@ async function procesarPatente(e) {
   } else {
     const ult = hist[0];
     $("ingVisitas").textContent = `Ya vino ${veces} ${veces === 1 ? "vez" : "veces"} (última: ${fechaHora(ult.hora_ingreso)})`;
-    // Autocompletar datos del vehículo/cliente
     $("ingTipo").value = ult.tipo_vehiculo || "auto";
     $("ingModelo").value = ult.modelo || "";
     $("ingColor").value = ult.color || "";
@@ -413,6 +501,9 @@ async function procesarPatente(e) {
 }
 
 async function confirmarIngreso() {
+  const patFinal = pendiente || normalizar($("ingPatenteInput").value);
+  if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(patFinal)) return alert("Patente no válida");
+
   const ahora = new Date();
   const modalidad = $("ingModalidad").value;
   const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
@@ -424,7 +515,7 @@ async function confirmarIngreso() {
   const montoAdel = pagaAdel ? unit * cant : 0;
 
   const { error } = await db.from("movimientos").insert({
-    patente: pendiente,
+    patente: patFinal,
     tipo_vehiculo: $("ingTipo").value,
     modalidad,
     nro_cochera: nro,
@@ -443,6 +534,54 @@ async function confirmarIngreso() {
   if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
   $("patente").value = "";
   modal("modalIngreso", false);
+  await cargarTodo();
+}
+
+function abrirRenovar(id) {
+  const m = activos.find(x => x.id === id);
+  if (!m) return;
+  renId = id;
+  $("renPatente").textContent = m.patente;
+  $("renInfo").textContent = `Vence actualmente: ${fechaHora(m.hora_vencimiento)} · Adelanto previo: ${pesos(m.monto_adelantado || 0)}`;
+  $("renCant").value = 1;
+  $("renPaga").checked = true;
+  $("renMetodo").value = "efectivo";
+  actualizarCalcRenovar();
+  modal("modalRenovar", true);
+}
+
+function actualizarCalcRenovar() {
+  const m = activos.find(x => x.id === renId);
+  if (!m) return;
+  const paga = $("renPaga").checked;
+  $("renPagoBox").classList.toggle("hidden", !paga);
+  if (paga) {
+    const cam = m.tipo_vehiculo === "camioneta";
+    const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+    const cant = Math.max(1, Number($("renCant").value || 1));
+    $("renCalc").textContent = `A cobrar hoy: ${pesos(unit * cant)} (${cant} × ${pesos(unit)})`;
+  }
+}
+
+async function confirmarRenovar() {
+  const m = activos.find(x => x.id === renId);
+  if (!m) return;
+  const cant = Math.max(1, Math.floor(Number($("renCant").value || 1)));
+  const paga = $("renPaga").checked;
+  const cam = m.tipo_vehiculo === "camioneta";
+  const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+  const nuevoVenc = new Date(m.hora_vencimiento || new Date());
+  nuevoVenc.setDate(nuevoVenc.getDate() + cant);
+
+  const cambios = { hora_vencimiento: nuevoVenc.toISOString() };
+  if (paga) {
+    cambios.monto_adelantado = Number(m.monto_adelantado || 0) + unit * cant;
+    cambios.metodo_adelanto = $("renMetodo").value;
+    cambios.fecha_adelanto = new Date().toISOString();
+  }
+  const { error } = await db.from("movimientos").update(cambios).eq("id", renId);
+  if (error) return alert("Error: " + error.message);
+  modal("modalRenovar", false);
   await cargarTodo();
 }
 
@@ -487,6 +626,16 @@ async function guardarEdicion() {
   };
   const { error } = await db.from("movimientos").update(cambios).eq("id", editId);
   if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
+  modal("modalEditar", false);
+  await cargarTodo();
+}
+
+async function anularIngreso() {
+  const m = activos.find(x => x.id === editId);
+  if (!m) return;
+  if (!confirm(`¿Seguro que querés ANULAR el ingreso de ${m.patente}? Se borrará del historial y de la caja.`)) return;
+  const { error } = await db.from("movimientos").delete().eq("id", editId);
+  if (error) return alert("Error al anular: " + error.message);
   modal("modalEditar", false);
   await cargarTodo();
 }
