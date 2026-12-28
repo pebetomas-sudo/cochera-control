@@ -44,10 +44,18 @@
   <div class="flex flex-wrap gap-2">
     <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
     <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
-    <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja del día</button>
+    <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
   </div>
 
-  <div id="totales" class="hidden card"></div>
+  <!-- Selector de fecha y totales (solo en pestaña Caja / Historial) -->
+  <div id="cajaHeader" class="hidden card flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <label class="text-xs text-slate-400" for="fechaCaja">Día:</label>
+      <input id="fechaCaja" type="date" onchange="cargarCaja()" class="inp !w-auto text-sm" />
+      <button onclick="ponerHoy()" class="btn !py-1.5 text-xs">Hoy</button>
+    </div>
+    <div id="totales" class="text-sm font-bold"></div>
+  </div>
 
   <div class="card overflow-x-auto !p-0">
     <table class="w-full text-left text-sm">
@@ -61,6 +69,13 @@
 <div id="modalIngreso" class="modal">
   <div class="box">
     <h2 class="text-lg font-bold">Ingreso · <span id="ingPatente" class="font-mono text-emerald-400"></span></h2>
+    
+    <!-- Cartel de historial de la patente -->
+    <div id="ingHistorial" class="hidden rounded-xl bg-slate-950 border border-indigo-500/40 p-3 text-xs space-y-1">
+      <p id="ingVisitas" class="font-bold text-indigo-300"></p>
+      <p id="ingUltimaObs" class="hidden text-amber-200/90"></p>
+    </div>
+
     <div class="grid grid-cols-2 gap-3">
       <label class="lbl">Tipo<select id="ingTipo" onchange="toggleAdelanto()" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
       <label class="lbl">Modalidad<select id="ingModalidad" onchange="toggleAdelanto()" class="inp"><option value="hora">Por hora</option><option value="estadia">Estadía</option></select></label>
@@ -159,7 +174,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], cajaHoy = [], tab = "hora", pendiente = "", cobro = null, editId = null, timer;
+let db, config, activos = [], cajaDia = [], tab = "hora", pendiente = "", cobro = null, editId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -167,6 +182,7 @@ const pesos = (n) => new Intl.NumberFormat("es-AR", { style: "currency", currenc
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hora = (f) => new Date(f).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
 const fechaHora = (f) => new Date(f).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fechaLocalISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function waLink(tel, patente) {
   const num = String(tel || "").replace(/\D/g, "");
@@ -191,35 +207,54 @@ async function entrar(e) {
   $("clave").value = "";
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
+  $("fechaCaja").value = fechaLocalISO();
   await cargarTodo();
   timer = setInterval(cargarTodo, 30000);
 }
 
 async function cargarTodo() {
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  const hoyIso = hoy.toISOString();
-  const [c, a, f, ad] = await Promise.all([
+  const [c, a] = await Promise.all([
     db.from("configuracion").select("*").eq("id", 1).single(),
-    db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false }),
-    db.from("movimientos").select("*").eq("estado", "finalizado").gte("hora_egreso", hoyIso).order("hora_egreso", { ascending: false }),
-    db.from("movimientos").select("*").gt("monto_adelantado", 0).gte("fecha_adelanto", hoyIso).order("fecha_adelanto", { ascending: false })
+    db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false })
   ]);
-  const error = c.error || a.error || f.error || ad.error;
+  const error = c.error || a.error;
   if (error) return console.error(error);
-  config = c.data; activos = a.data;
+  config = c.data;
+  activos = a.data;
+  await cargarCaja();
+}
+
+async function cargarCaja() {
+  const val = $("fechaCaja").value || fechaLocalISO();
+  const [y, m, d] = val.split("-").map(Number);
+  const inicio = new Date(y, m - 1, d, 0, 0, 0, 0);
+  const fin = new Date(y, m - 1, d, 23, 59, 59, 999);
+  const iniIso = inicio.toISOString();
+  const finIso = fin.toISOString();
+
+  const [f, ad] = await Promise.all([
+    db.from("movimientos").select("*").eq("estado", "finalizado").gte("hora_egreso", iniIso).lte("hora_egreso", finIso).order("hora_egreso", { ascending: false }),
+    db.from("movimientos").select("*").gt("monto_adelantado", 0).gte("fecha_adelanto", iniIso).lte("fecha_adelanto", finIso).order("fecha_adelanto", { ascending: false })
+  ]);
+  const error = f.error || ad.error;
+  if (error) return console.error(error);
 
   const items = [];
   ad.data.forEach(x => items.push({
     patente: x.patente, modalidad: "adelanto estadía", fecha: x.fecha_adelanto,
-    metodo: x.metodo_adelanto, monto: Number(x.monto_adelantado)
+    metodo: x.metodo_adelanto, monto: Number(x.monto_adelantado), obs: x.observaciones
   }));
   f.data.filter(x => Number(x.monto_cobrado) > 0 || Number(x.monto_adelantado) === 0).forEach(x => items.push({
     patente: x.patente, modalidad: Number(x.monto_adelantado) > 0 ? "excedente / saldo" : x.modalidad,
-    fecha: x.hora_egreso, metodo: x.metodo_pago, monto: Number(x.monto_cobrado)
+    fecha: x.hora_egreso, metodo: x.metodo_pago, monto: Number(x.monto_cobrado), obs: x.observaciones
   }));
-  cajaHoy = items.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  cajaDia = items.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
   render();
+}
+
+function ponerHoy() {
+  $("fechaCaja").value = fechaLocalISO();
+  cargarCaja();
 }
 
 function vencimiento(desde, dias = 1) {
@@ -262,15 +297,22 @@ function render() {
   $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
   $("ocupacion").textContent = `${activos.length} / ${config.capacidad_total} ocupadas`;
   ["hora","estadia","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
-  $("totales").classList.toggle("hidden", tab !== "caja");
+  $("cajaHeader").classList.toggle("hidden", tab !== "caja");
 
   let filas, titulos;
   if (tab === "caja") {
-    const suma = (m) => cajaHoy.filter(x => x.metodo === m).reduce((s, x) => s + Number(x.monto), 0);
+    const filtrada = cajaDia.filter(x => !texto || x.patente.toLowerCase().includes(pat.toLowerCase()) || (x.obs || "").toLowerCase().includes(texto));
+    const suma = (m) => filtrada.filter(x => x.metodo === m).reduce((s, x) => s + Number(x.monto), 0);
     const ef = suma("efectivo"), tr = suma("transferencia");
     $("totales").textContent = `Efectivo: ${pesos(ef)} · Transferencia: ${pesos(tr)} · Total: ${pesos(ef + tr)}`;
     titulos = ["Patente","Concepto","Hora","Método","Cobrado"];
-    filas = cajaHoy.map(x => `<tr><td class="font-mono font-bold">${esc(x.patente)}</td><td>${esc(x.modalidad)}</td><td>${hora(x.fecha)}</td><td>${esc(x.metodo)}</td><td>${pesos(x.monto)}</td></tr>`);
+    filas = filtrada.map(x => `<tr>
+      <td><b class="font-mono">${esc(x.patente)}</b>${x.obs ? `<div class="text-xs text-amber-200/80">📝 ${esc(x.obs)}</div>` : ""}</td>
+      <td>${esc(x.modalidad)}</td>
+      <td>${hora(x.fecha)}</td>
+      <td>${esc(x.metodo)}</td>
+      <td>${pesos(x.monto)}</td>
+    </tr>`);
   } else {
     titulos = ["Vehículo / Cliente","Cochera","Llave","Ingreso / Venc.","Importe","Acciones"];
     filas = activos
@@ -318,7 +360,7 @@ function toggleAdelanto() {
   }
 }
 
-function procesarPatente(e) {
+async function procesarPatente(e) {
   e.preventDefault();
   const p = normalizar($("patente").value);
   if (!p || !config) return;
@@ -335,8 +377,39 @@ function procesarPatente(e) {
   $("ingCantEstadias").value = 1;
   $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
   $("ingAdelantoMetodo").value = "efectivo";
+  $("ingHistorial").classList.add("hidden");
+  $("ingUltimaObs").classList.add("hidden");
   toggleAdelanto();
   modal("modalIngreso", true);
+
+  // Consultar historial de la patente en Supabase
+  const { data: hist, error } = await db
+    .from("movimientos")
+    .select("*")
+    .eq("patente", p)
+    .order("hora_ingreso", { ascending: false });
+
+  if (error || !hist) return;
+  const veces = hist.length;
+  $("ingHistorial").classList.remove("hidden");
+  if (veces === 0) {
+    $("ingVisitas").textContent = "Primera vez que ingresa esta patente";
+  } else {
+    const ult = hist[0];
+    $("ingVisitas").textContent = `Ya vino ${veces} ${veces === 1 ? "vez" : "veces"} (última: ${fechaHora(ult.hora_ingreso)})`;
+    // Autocompletar datos del vehículo/cliente
+    $("ingTipo").value = ult.tipo_vehiculo || "auto";
+    $("ingModelo").value = ult.modelo || "";
+    $("ingColor").value = ult.color || "";
+    $("ingNombre").value = ult.cliente_nombre || "";
+    $("ingTelefono").value = ult.cliente_telefono || "";
+    const conObs = hist.find(x => x.observaciones && x.observaciones.trim());
+    if (conObs) {
+      $("ingUltimaObs").textContent = `Última obs.: ${conObs.observaciones}`;
+      $("ingUltimaObs").classList.remove("hidden");
+    }
+    toggleAdelanto();
+  }
 }
 
 async function confirmarIngreso() {
