@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cochera · Gestión de Cobros</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style type="text/tailwindcss">
+  .inp { @apply w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700; }
+  .lbl { @apply block text-xs text-slate-400 mb-1; }
+  .btn { @apply px-4 py-2 rounded-lg text-sm font-bold bg-slate-800 hover:bg-slate-700; }
+  .card { @apply bg-slate-900 border border-slate-800 rounded-2xl p-4; }
+  .modal { @apply fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50; }
+  .box { @apply bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 space-y-4 max-h-full overflow-y-auto; }
+  th, td { @apply px-4 py-3; }
+</style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+<!-- Acceso -->
+<form id="login" onsubmit="entrar(event)" class="max-w-xs mx-auto mt-24 card space-y-3">
+  <h1 class="text-lg font-bold">Cochera Control</h1>
+  <input id="clave" type="password" placeholder="Contraseña" required class="inp" />
+  <button class="btn w-full !bg-emerald-600">Entrar</button>
+</form>
+
+<div id="app" class="hidden max-w-6xl mx-auto p-4 space-y-4">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-lg font-bold">Cochera Control</h1>
+    <div class="flex flex-wrap items-center gap-2">
+      <span id="ocupacion" class="btn"></span>
+      <button onclick="abrirConfig()" class="btn !bg-indigo-600">Configuración</button>
+      <button onclick="location.reload()" class="btn">Salir</button>
+    </div>
+  </header>
+
+  <form onsubmit="procesarPatente(event)" class="card flex flex-col sm:flex-row gap-3">
+    <input id="patente" autocomplete="off" placeholder="Patente, modelo o color" oninput="render()" class="inp flex-1 text-xl font-mono uppercase" />
+    <button class="btn !bg-emerald-600">Buscar / operar</button>
+  </form>
+
+  <div class="flex flex-wrap gap-2">
+    <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
+    <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
+    <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja del día</button>
+  </div>
+
+  <div id="totales" class="hidden card"></div>
+
+  <div class="card overflow-x-auto !p-0">
+    <table class="w-full text-left text-sm">
+      <thead id="thead" class="text-slate-400 text-xs uppercase"></thead>
+      <tbody id="tbody" class="divide-y divide-slate-800"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Ingreso -->
+<div id="modalIngreso" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Ingreso · <span id="ingPatente" class="font-mono text-emerald-400"></span></h2>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="lbl">Tipo<select id="ingTipo" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
+      <label class="lbl">Modalidad<select id="ingModalidad" class="inp"><option value="hora">Por hora</option><option value="estadia">Estadía</option></select></label>
+      <label class="lbl">Cochera (opcional)<input id="ingCochera" type="number" min="1" class="inp" /></label>
+      <label class="text-sm flex items-center gap-2"><input id="ingLlave" type="checkbox" /> Dejó llave</label>
+      <label class="lbl">Modelo<input id="ingModelo" class="inp" /></label>
+      <label class="lbl">Color<input id="ingColor" class="inp" /></label>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button onclick="modal('modalIngreso', false)" class="btn">Cancelar</button>
+      <button onclick="confirmarIngreso()" class="btn !bg-emerald-600">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cobro -->
+<div id="modalCobro" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Cobrar · <span id="cobPatente" class="font-mono text-amber-400"></span></h2>
+    <p id="cobDetalle" class="text-sm text-slate-300"></p>
+    <label class="lbl">Monto ($)<input id="cobMonto" type="number" min="0" class="inp text-lg font-bold" /></label>
+    <label class="lbl">Método<select id="cobMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / Mercado Pago</option></select></label>
+    <label class="text-sm flex items-center gap-2"><input id="cobOk" type="checkbox" /> Recibí el pago y entrego el vehículo</label>
+    <div class="flex justify-end gap-2">
+      <button onclick="modal('modalCobro', false)" class="btn">Cancelar</button>
+      <button onclick="confirmarCobro()" class="btn !bg-amber-600">Cobrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Configuración -->
+<div id="modalConfig" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Precios y ajustes</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="lbl">Hora auto ($)<input id="hora_auto" type="number" min="0" class="inp" /></label>
+      <label class="lbl">Hora camioneta ($)<input id="hora_camioneta" type="number" min="0" class="inp" /></label>
+      <label class="lbl">Estadía auto ($)<input id="estadia_auto" type="number" min="0" class="inp" /></label>
+      <label class="lbl">Estadía camioneta ($)<input id="estadia_camioneta" type="number" min="0" class="inp" /></label>
+      <label class="lbl">Tolerancia (min)<input id="tolerancia_minutos" type="number" min="0" class="inp" /></label>
+      <label class="lbl">Capacidad<input id="capacidad_total" type="number" min="1" class="inp" /></label>
+      <label class="lbl">Vence estadía<input id="hora_vencimiento_estadia" type="time" class="inp" /></label>
+    </div>
+    <button onclick="guardarConfig()" class="btn w-full !bg-indigo-600">Guardar precios</button>
+    <label class="lbl">Nueva contraseña (4 a 30 letras o números)<input id="nueva1" type="password" class="inp" /></label>
+    <label class="lbl">Repetir contraseña<input id="nueva2" type="password" class="inp" /></label>
+    <button onclick="cambiarClave()" class="btn w-full">Cambiar contraseña</button>
+    <button onclick="modal('modalConfig', false)" class="btn w-full">Cerrar</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "TU_SUPABASE_URL";
+const SUPABASE_ANON_KEY = "TU_SUPABASE_ANON_KEY";
+const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
+
+let db, config, activos = [], cajaHoy = [], tab = "hora", pendiente = "", cobro = null, timer;
+
+const $ = (id) => document.getElementById(id);
+const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const pesos = (n) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n || 0);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hora = (f) => new Date(f).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+const fechaHora = (f) => new Date(f).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function conectar(clave) {
+  db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { "x-clave": clave } } });
+}
+
+async function entrar(e) {
+  e.preventDefault();
+  const clave = $("clave").value;
+  if (!/^[A-Za-z0-9]{4,30}$/.test(clave)) return alert("Contraseña incorrecta");
+  conectar(clave);
+  const { data, error } = await db.rpc("clave_ok");
+  if (error) return alert("Error de conexión: " + error.message);
+  if (!data) return alert("Contraseña incorrecta");
+  $("clave").value = "";
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  await cargarTodo();
+  timer = setInterval(cargarTodo, 30000);
+}
+
+async function cargarTodo() {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const [c, a, f] = await Promise.all([
+    db.from("configuracion").select("*").eq("id", 1).single(),
+    db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false }),
+    db.from("movimientos").select("*").eq("estado", "finalizado").gte("hora_egreso", hoy.toISOString()).order("hora_egreso", { ascending: false })
+  ]);
+  const error = c.error || a.error || f.error;
+  if (error) return console.error(error);
+  config = c.data; activos = a.data; cajaHoy = f.data;
+  render();
+}
+
+function vencimiento(desde) {
+  const [h, m] = config.hora_vencimiento_estadia.split(":").map(Number);
+  const v = new Date(desde);
+  v.setHours(h, m, 0, 0);
+  if (desde >= v) v.setDate(v.getDate() + 1);
+  return v;
+}
+
+function calcular(mov, ahora = new Date()) {
+  const tol = Number(config.tolerancia_minutos);
+  const cam = mov.tipo_vehiculo === "camioneta";
+  const ph = Number(cam ? config.hora_camioneta : config.hora_auto);
+  const pe = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+  if (mov.modalidad === "estadia") {
+    const diff = (ahora - new Date(mov.hora_vencimiento)) / 60000;
+    const extra = diff > tol ? Math.ceil((diff - tol) / 60) : 0;
+    return { total: pe + extra * ph, resumen: extra ? `Estadía + ${extra} h excedente` : "Estadía en término" };
+  }
+  const min = Math.max(0, (ahora - new Date(mov.hora_ingreso)) / 60000);
+  if (min <= tol) return { total: 0, resumen: `En tolerancia (${Math.floor(min)} min)` };
+  const horas = Math.max(1, Math.ceil(min / 60));
+  return { total: horas * ph, resumen: `${horas} h × ${pesos(ph)}` };
+}
+
+function render() {
+  if (!config) return;
+  const texto = $("patente").value.trim().toLowerCase();
+  const pat = normalizar(texto);
+  $("countHora").textContent = activos.filter(m => m.modalidad === "hora").length;
+  $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
+  $("ocupacion").textContent = `${activos.length} / ${config.capacidad_total} ocupadas`;
+  ["hora","estadia","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
+  $("totales").classList.toggle("hidden", tab !== "caja");
+
+  let filas, titulos;
+  if (tab === "caja") {
+    const suma = (m) => cajaHoy.filter(x => x.metodo_pago === m).reduce((s, x) => s + Number(x.monto_cobrado), 0);
+    const ef = suma("efectivo"), tr = suma("transferencia");
+    $("totales").textContent = `Efectivo: ${pesos(ef)} · Transferencia: ${pesos(tr)} · Total: ${pesos(ef + tr)}`;
+    titulos = ["Patente","Modalidad","Egreso","Método","Cobrado"];
+    filas = cajaHoy.map(x => `<tr><td class="font-mono font-bold">${esc(x.patente)}</td><td>${x.modalidad}</td><td>${hora(x.hora_egreso)}</td><td>${x.metodo_pago}</td><td>${pesos(x.monto_cobrado)}</td></tr>`);
+  } else {
+    titulos = ["Vehículo","Cochera","Llave","Ingreso / Venc.","Importe",""];
+    filas = activos
+      .filter(m => m.modalidad === tab)
+      .filter(m => !texto || (pat && m.patente.includes(pat)) || `${m.modelo || ""} ${m.color || ""}`.toLowerCase().includes(texto))
+      .map(m => {
+        const c = calcular(m);
+        return `<tr>
+          <td><b class="font-mono">${esc(m.patente)}</b><div class="text-xs text-slate-400">${esc([m.tipo_vehiculo, m.modelo, m.color].filter(Boolean).join(" · "))}</div></td>
+          <td>${m.nro_cochera ? "#" + m.nro_cochera : "Tetris"}</td>
+          <td>${m.dejo_llave ? "Sí" : "No"}</td>
+          <td class="text-xs">${fechaHora(m.hora_ingreso)}${m.hora_vencimiento ? `<div class="text-amber-300">Vence ${fechaHora(m.hora_vencimiento)}</div>` : ""}</td>
+          <td><b>${pesos(c.total)}</b><div class="text-xs text-slate-400">${c.resumen}</div></td>
+          <td><button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600">Cobrar</button></td>
+        </tr>`;
+      });
+  }
+  $("thead").innerHTML = `<tr>${titulos.map(t => `<th>${t}</th>`).join("")}</tr>`;
+  $("tbody").innerHTML = filas.join("") || `<tr><td colspan="6" class="text-center text-slate-500">Sin registros.</td></tr>`;
+}
+
+function procesarPatente(e) {
+  e.preventDefault();
+  const p = normalizar($("patente").value);
+  if (!p || !config) return;
+  const mov = activos.find(m => m.patente === p);
+  if (mov) return abrirCobro(mov.id);
+  if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(p)) return alert("Patente no válida");
+  if (activos.length >= config.capacidad_total) return alert("Cochera llena");
+  pendiente = p;
+  $("ingPatente").textContent = p;
+  $("ingTipo").value = "auto";
+  $("ingModalidad").value = "hora";
+  $("ingCochera").value = $("ingModelo").value = $("ingColor").value = "";
+  $("ingCochera").max = config.capacidad_total;
+  $("ingLlave").checked = false;
+  modal("modalIngreso", true);
+}
+
+async function confirmarIngreso() {
+  const ahora = new Date();
+  const modalidad = $("ingModalidad").value;
+  const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
+  if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  const { error } = await db.from("movimientos").insert({
+    patente: pendiente,
+    tipo_vehiculo: $("ingTipo").value,
+    modalidad,
+    nro_cochera: nro,
+    dejo_llave: $("ingLlave").checked,
+    modelo: $("ingModelo").value.trim() || null,
+    color: $("ingColor").value.trim() || null,
+    hora_ingreso: ahora.toISOString(),
+    hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora).toISOString() : null
+  });
+  if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
+  $("patente").value = "";
+  modal("modalIngreso", false);
+  await cargarTodo();
+}
+
+function abrirCobro(id) {
+  const mov = activos.find(m => m.id === id);
+  if (!mov) return;
+  const c = calcular(mov);
+  cobro = { id, total: c.total, fecha: new Date() };
+  $("cobPatente").textContent = mov.patente;
+  $("cobDetalle").textContent = `${mov.tipo_vehiculo} · ${c.resumen}`;
+  $("cobMonto").value = c.total;
+  $("cobMetodo").value = "efectivo";
+  $("cobOk").checked = false;
+  modal("modalCobro", true);
+}
+
+async function confirmarCobro() {
+  if (!$("cobOk").checked) return alert("Marcá la confirmación de pago");
+  const monto = Number($("cobMonto").value);
+  if ($("cobMonto").value === "" || monto < 0) return alert("Monto no válido");
+  const { data, error } = await db.from("movimientos").update({
+    hora_egreso: cobro.fecha.toISOString(),
+    monto_calculado: cobro.total,
+    monto_cobrado: monto,
+    metodo_pago: $("cobMetodo").value,
+    pago_confirmado: true,
+    estado: "finalizado"
+  }).eq("id", cobro.id).eq("estado", "adentro").select();
+  if (error) return alert("Error: " + error.message);
+  if (!data.length) alert("Ese vehículo ya había sido cobrado");
+  $("patente").value = "";
+  modal("modalCobro", false);
+  await cargarTodo();
+}
+
+function abrirConfig() {
+  if (!config) return;
+  CAMPOS.forEach(k => $(k).value = config[k]);
+  $("nueva1").value = $("nueva2").value = "";
+  modal("modalConfig", true);
+}
+
+async function guardarConfig() {
+  if (CAMPOS.some(k => $(k).value === "")) return alert("Completá todos los campos");
+  const cambios = { updated_at: new Date().toISOString() };
+  CAMPOS.forEach(k => cambios[k] = k === "hora_vencimiento_estadia" ? $(k).value : Number($(k).value));
+  if (CAMPOS.some(k => cambios[k] < 0) || cambios.capacidad_total < 1) return alert("Hay valores no válidos");
+  const { error } = await db.from("configuracion").update(cambios).eq("id", 1);
+  if (error) return alert("Error: " + error.message);
+  modal("modalConfig", false);
+  await cargarTodo();
+}
+
+async function cambiarClave() {
+  const nueva = $("nueva1").value;
+  if (nueva !== $("nueva2").value) return alert("Las contraseñas no coinciden");
+  if (!/^[A-Za-z0-9]{4,30}$/.test(nueva)) return alert("Usá de 4 a 30 letras o números");
+  const { error } = await db.rpc("cambiar_clave", { nueva });
+  if (error) return alert("Error: " + error.message);
+  conectar(nueva);
+  $("nueva1").value = $("nueva2").value = "";
+  alert("Contraseña cambiada");
+}
+
+function cambiarTab(t) { tab = t; render(); }
+
+function modal(id, abrir) {
+  $(id).classList.toggle("hidden", !abrir);
+  $(id).classList.toggle("flex", abrir);
+}
+</script>
+</body>
+</html>
