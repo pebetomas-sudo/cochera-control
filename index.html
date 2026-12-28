@@ -75,11 +75,12 @@
         <label class="lbl">Nombre<input id="ingNombre" class="inp" placeholder="Ej: Juan Pérez" /></label>
         <label class="lbl">Teléfono<input id="ingTelefono" class="inp" placeholder="Ej: 223..." /></label>
       </div>
+      <label class="lbl">Cantidad de estadías<input id="ingCantEstadias" type="number" min="1" value="1" oninput="toggleAdelanto()" class="inp font-bold" /></label>
       <label class="text-sm flex items-center gap-2">
-        <input id="ingPagaAdelantado" type="checkbox" onchange="toggleAdelanto()" /> Paga estadía por adelantado
+        <input id="ingPagaAdelantado" type="checkbox" onchange="toggleAdelanto()" /> Paga por adelantado ahora
       </label>
-      <div id="ingAdelantoBox" class="hidden grid grid-cols-2 gap-3">
-        <label class="lbl">Monto ($)<input id="ingAdelantoMonto" type="number" min="0" class="inp font-bold" /></label>
+      <div id="ingAdelantoBox" class="hidden space-y-2">
+        <p id="ingAdelantoCalc" class="text-sm font-bold text-emerald-400"></p>
         <label class="lbl">Método<select id="ingAdelantoMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / MP</option></select></label>
       </div>
     </div>
@@ -221,11 +222,12 @@ async function cargarTodo() {
   render();
 }
 
-function vencimiento(desde) {
+function vencimiento(desde, dias = 1) {
   const [h, m] = config.hora_vencimiento_estadia.split(":").map(Number);
   const v = new Date(desde);
   v.setHours(h, m, 0, 0);
   if (desde >= v) v.setDate(v.getDate() + 1);
+  if (dias > 1) v.setDate(v.getDate() + (dias - 1));
   return v;
 }
 
@@ -238,7 +240,8 @@ function calcular(mov, ahora = new Date()) {
   if (mov.modalidad === "estadia") {
     const diff = (ahora - new Date(mov.hora_vencimiento)) / 60000;
     const extra = diff > tol ? Math.ceil((diff - tol) / 60) : 0;
-    const total = pe + extra * ph;
+    const base = adel > 0 ? Math.max(pe, adel) : pe;
+    const total = base + extra * ph;
     const saldo = Math.max(0, total - adel);
     return {
       total, adel, saldo,
@@ -309,7 +312,9 @@ function toggleAdelanto() {
   $("ingAdelantoBox").classList.toggle("hidden", !paga);
   if (paga) {
     const cam = $("ingTipo").value === "camioneta";
-    $("ingAdelantoMonto").value = cam ? config.estadia_camioneta : config.estadia_auto;
+    const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+    const cant = Math.max(1, Number($("ingCantEstadias").value || 1));
+    $("ingAdelantoCalc").textContent = `Total a cobrar ahora: ${pesos(unit * cant)} (${cant} × ${pesos(unit)})`;
   }
 }
 
@@ -327,6 +332,7 @@ function procesarPatente(e) {
   $("ingModalidad").value = "hora";
   $("ingCochera").value = $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
   $("ingCochera").max = config.capacidad_total;
+  $("ingCantEstadias").value = 1;
   $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
   $("ingAdelantoMetodo").value = "efectivo";
   toggleAdelanto();
@@ -338,9 +344,11 @@ async function confirmarIngreso() {
   const modalidad = $("ingModalidad").value;
   const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
   if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  const cant = Math.max(1, Math.floor(Number($("ingCantEstadias").value || 1)));
   const pagaAdel = modalidad === "estadia" && $("ingPagaAdelantado").checked;
-  const montoAdel = pagaAdel ? Number($("ingAdelantoMonto").value || 0) : 0;
-  if (pagaAdel && montoAdel <= 0) return alert("Ingresá un monto de adelanto válido");
+  const cam = $("ingTipo").value === "camioneta";
+  const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+  const montoAdel = pagaAdel ? unit * cant : 0;
 
   const { error } = await db.from("movimientos").insert({
     patente: pendiente,
@@ -357,7 +365,7 @@ async function confirmarIngreso() {
     metodo_adelanto: pagaAdel ? $("ingAdelantoMetodo").value : null,
     fecha_adelanto: pagaAdel ? ahora.toISOString() : null,
     hora_ingreso: ahora.toISOString(),
-    hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora).toISOString() : null
+    hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora, cant).toISOString() : null
   });
   if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
   $("patente").value = "";
