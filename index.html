@@ -46,6 +46,7 @@
       <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
       <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
       <button id="tab-mapa" onclick="cambiarTab('mapa')" class="btn">Mapa</button>
+      <button id="tab-clientes" onclick="cambiarTab('clientes')" class="btn">Clientes</button>
       <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
     </div>
 
@@ -296,7 +297,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], bloqueos = [], cajaDia = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, volId = null, blqId = null, timer;
+let db, config, activos = [], bloqueos = [], cajaDia = [], historialClientes = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, volId = null, blqId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -376,6 +377,41 @@ async function cargarCaja() {
   render();
 }
 
+async function cargarClientes() {
+  const { data, error } = await db
+    .from("movimientos")
+    .select("*")
+    .order("hora_ingreso", { ascending: false })
+    .limit(500);
+  if (error) return console.error("Error historial clientes:", error);
+
+  const mapa = new Map();
+  (data || []).forEach(x => {
+    if (!mapa.has(x.patente)) {
+      mapa.set(x.patente, {
+        patente: x.patente,
+        visitas: 0,
+        ultima: x.hora_ingreso,
+        tipo_vehiculo: x.tipo_vehiculo,
+        modelo: x.modelo,
+        color: x.color,
+        cliente_nombre: x.cliente_nombre,
+        cliente_telefono: x.cliente_telefono,
+        observaciones: x.observaciones
+      });
+    }
+    const item = mapa.get(x.patente);
+    item.visitas += 1;
+    if (!item.modelo && x.modelo) item.modelo = x.modelo;
+    if (!item.color && x.color) item.color = x.color;
+    if (!item.cliente_nombre && x.cliente_nombre) item.cliente_nombre = x.cliente_nombre;
+    if (!item.cliente_telefono && x.cliente_telefono) item.cliente_telefono = x.cliente_telefono;
+    if (!item.observaciones && x.observaciones) item.observaciones = x.observaciones;
+  });
+  historialClientes = Array.from(mapa.values());
+  render();
+}
+
 function ponerHoy() {
   $("fechaCaja").value = fechaLocalISO();
   cargarCaja();
@@ -426,11 +462,22 @@ function totalOcupadosFisicos() {
   return adentro + bloqueos.length;
 }
 
+function coincideBusqueda(texto, pat, campos) {
+  if (!texto) return true;
+  const hay = campos.join(" ").toLowerCase();
+  return hay.includes(texto) || (pat && normalizar(campos[0] || "").includes(pat));
+}
+
 function celdaMapa(nro) {
+  const texto = $("patente").value.trim().toLowerCase();
+  const pat = normalizar(texto);
+
   const blq = bloqueos.find(b => Number(b.nro_cochera) === nro);
   if (blq) {
+    const match = coincideBusqueda(texto, pat, [blq.tipo_vehiculo, blq.observaciones || ""]);
+    const fx = texto ? (match ? "ring-2 ring-white scale-[1.03] z-10" : "opacity-25") : "";
     const title = `#${nro} · Sin registrar (${blq.tipo_vehiculo})${blq.observaciones ? ` · ${blq.observaciones}` : ""}`;
-    return `<button dir="ltr" title="${esc(title)}" onclick="abrirBloqueo('${blq.id}')" class="rounded-lg p-1.5 text-center border transition leading-tight bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100">
+    return `<button dir="ltr" title="${esc(title)}" onclick="abrirBloqueo('${blq.id}')" class="rounded-lg p-1.5 text-center border transition leading-tight bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100 ${fx}">
       <div class="flex items-center justify-between text-[10px] opacity-80">
         <span>#${nro}</span>
         <span>📌</span>
@@ -441,6 +488,8 @@ function celdaMapa(nro) {
 
   const m = activos.find(x => Number(x.nro_cochera) === nro && x.en_cochera !== false);
   if (m) {
+    const match = coincideBusqueda(texto, pat, [m.patente, m.modelo || "", m.color || "", m.cliente_nombre || "", m.observaciones || ""]);
+    const fx = texto ? (match ? "ring-2 ring-white scale-[1.03] z-10" : "opacity-25") : "";
     const esEst = m.modalidad === "estadia";
     const ev = estadoVencimiento(m);
     let cls = "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
@@ -457,7 +506,7 @@ function celdaMapa(nro) {
       }
     }
     const title = `#${nro} · ${m.patente}${m.cliente_nombre ? ` · ${m.cliente_nombre}` : ""}${m.observaciones ? ` · ${m.observaciones}` : ""}`;
-    return `<button dir="ltr" title="${esc(title)}" onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg p-1.5 text-center border transition leading-tight ${cls}">
+    return `<button dir="ltr" title="${esc(title)}" onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg p-1.5 text-center border transition leading-tight ${cls} ${fx}">
       <div class="flex items-center justify-between text-[10px] opacity-80">
         <span>#${nro}</span>
         <span>${alerta || (m.dejo_llave ? "🔑" : "")}</span>
@@ -466,7 +515,8 @@ function celdaMapa(nro) {
     </button>`;
   }
 
-  return `<button dir="ltr" title="Cochera #${nro} libre" onclick="abrirIngresoDesdeMapa(${nro})" class="rounded-lg p-1.5 text-center border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition leading-tight">
+  const fxLibre = texto ? "opacity-25" : "";
+  return `<button dir="ltr" title="Cochera #${nro} libre" onclick="abrirIngresoDesdeMapa(${nro})" class="rounded-lg p-1.5 text-center border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition leading-tight ${fxLibre}">
     <div class="text-[10px] font-bold text-emerald-400">#${nro}</div>
     <div class="text-[10px] text-emerald-300/70 mt-0.5">Libre</div>
   </button>`;
@@ -482,7 +532,7 @@ function render() {
   $("countHora").textContent = activos.filter(m => m.modalidad === "hora").length;
   $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
   $("ocupacion").textContent = `${adentroCount + bloqueos.length} adentro (${bloqueos.length} s/reg.) · ${afueraCount} afuera · ${config.capacidad_total} cap.`;
-  ["hora","estadia","mapa","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
+  ["hora","estadia","mapa","clientes","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
 
   $("filtroEstadia").classList.toggle("hidden", tab !== "estadia");
   ["todos","adentro","afuera"].forEach(f => $(`f-${f}`).classList.toggle("!bg-indigo-600", f === filtroEst));
@@ -513,11 +563,13 @@ function render() {
     $("mapaTetrisSection").classList.toggle("hidden", enTetris.length === 0);
     $("mapaTetrisCount").textContent = enTetris.length;
     $("mapaTetrisGrid").innerHTML = enTetris.map(m => {
+      const match = coincideBusqueda(texto, pat, [m.patente, m.modelo || "", m.color || "", m.cliente_nombre || "", m.observaciones || ""]);
+      const fx = texto ? (match ? "ring-2 ring-white scale-[1.03]" : "opacity-25") : "";
       const esEst = m.modalidad === "estadia";
       const cls = esEst
         ? "bg-amber-950/80 border-amber-500/70 hover:bg-amber-900/80 text-amber-100"
         : "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
-      return `<button onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg px-3 py-1.5 border text-left transition ${cls}">
+      return `<button onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg px-3 py-1.5 border text-left transition ${cls} ${fx}">
         <div class="flex items-center gap-2">
           <span class="font-mono font-bold text-xs">${esc(m.patente)}</span>
           <span class="text-[10px]">${m.dejo_llave ? "🔑" : ""}</span>
@@ -528,15 +580,19 @@ function render() {
 
     $("mapaBloqueosSection").classList.toggle("hidden", bloqueos.length === 0);
     $("mapaBloqueosCount").textContent = bloqueos.length;
-    $("mapaBloqueosGrid").innerHTML = bloqueos.map(b => `
-      <button onclick="abrirBloqueo('${b.id}')" class="rounded-lg px-3 py-1.5 border text-left transition bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100">
+    $("mapaBloqueosGrid").innerHTML = bloqueos.map(b => {
+      const match = coincideBusqueda(texto, pat, [b.tipo_vehiculo, b.observaciones || ""]);
+      const fx = texto ? (match ? "ring-2 ring-white scale-[1.03]" : "opacity-25") : "";
+      return `
+      <button onclick="abrirBloqueo('${b.id}')" class="rounded-lg px-3 py-1.5 border text-left transition bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100 ${fx}">
         <div class="flex items-center gap-2">
           <span class="font-bold text-xs">${b.nro_cochera ? "#" + b.nro_cochera : "Pasillo"}</span>
           <span class="text-[10px] uppercase opacity-75">${esc(b.tipo_vehiculo)}</span>
         </div>
         <div class="text-[10px] opacity-90">${esc(b.observaciones || "Sin observación")}</div>
       </button>
-    `).join("");
+    `;
+    }).join("");
     return;
   }
 
@@ -554,6 +610,33 @@ function render() {
       <td>${esc(x.metodo)}</td>
       <td>${pesos(x.monto)}</td>
     </tr>`);
+  } else if (tab === "clientes") {
+    const filtrados = historialClientes.filter(c =>
+      coincideBusqueda(texto, pat, [c.patente, c.cliente_nombre || "", c.cliente_telefono || "", c.modelo || "", c.color || "", c.observaciones || ""])
+    );
+    titulos = ["Patente / Vehículo","Cliente","Visitas","Última vez","Acción"];
+    filas = filtrados.map(c => {
+      const yaAdentro = activos.some(m => m.patente === c.patente);
+      const wa = waLink(c.cliente_telefono, c.patente);
+      return `<tr>
+        <td>
+          <b class="font-mono">${esc(c.patente)}</b>
+          <div class="text-xs text-slate-400">${esc([c.tipo_vehiculo, c.modelo, c.color].filter(Boolean).join(" · "))}</div>
+          ${c.observaciones ? `<div class="text-xs text-amber-200/80 mt-0.5">📝 ${esc(c.observaciones)}</div>` : ""}
+        </td>
+        <td class="text-xs">
+          ${c.cliente_nombre ? `<div class="font-bold text-indigo-300">${esc(c.cliente_nombre)}</div>` : `<span class="text-slate-500">—</span>`}
+          ${c.cliente_telefono ? `<div>${esc(c.cliente_telefono)}${wa ? ` <a href="${wa}" target="_blank" class="underline text-emerald-400 ml-1">WA</a>` : ""}</div>` : ""}
+        </td>
+        <td><b>${c.visitas}</b></td>
+        <td class="text-xs">${fechaHora(c.ultima)}</td>
+        <td>
+          ${yaAdentro
+            ? `<span class="text-xs text-emerald-400 font-bold">Adentro</span>`
+            : `<button onclick="ingresoDesdeCliente('${c.patente}')" class="btn !bg-emerald-700 hover:!bg-emerald-600 !px-3 !py-1.5 text-xs">Ingresar</button>`}
+        </td>
+      </tr>`;
+    });
   } else {
     titulos = ["Vehículo / Cliente","Cochera","Llave","Ingreso / Venc.","Importe","Acciones"];
     filas = activos
@@ -737,6 +820,11 @@ function abrirIngresoDesdeMapa(nro) {
 function abrirIngresoTetris() {
   if (totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
   prepararModalIngreso({ nro: null, pedirPatente: true });
+}
+
+function ingresoDesdeCliente(p) {
+  $("patente").value = p;
+  procesarPatente({ preventDefault() {} });
 }
 
 async function procesarPatente(e) {
@@ -981,7 +1069,11 @@ async function cambiarClave() {
   alert("Contraseña cambiada");
 }
 
-function cambiarTab(t) { tab = t; render(); }
+function cambiarTab(t) {
+  tab = t;
+  if (t === "clientes") cargarClientes();
+  else render();
+}
 
 function modal(id, abrir) {
   $(id).classList.toggle("hidden", !abrir);
