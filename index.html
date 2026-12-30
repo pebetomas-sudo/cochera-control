@@ -49,7 +49,6 @@
       <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
     </div>
 
-    <!-- Filtro de presencia en Estadías -->
     <div id="filtroEstadia" class="hidden flex gap-1.5 text-xs">
       <button id="f-todos" onclick="cambiarFiltroEst('todos')" class="btn !py-1.5 !px-3 !bg-indigo-600">Todas</button>
       <button id="f-adentro" onclick="cambiarFiltroEst('adentro')" class="btn !py-1.5 !px-3">Adentro</button>
@@ -57,7 +56,7 @@
     </div>
   </div>
 
-  <!-- Selector de fecha y totales (solo en pestaña Caja / Historial) -->
+  <!-- Caja / Historial -->
   <div id="cajaHeader" class="hidden card flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-2">
       <label class="text-xs text-slate-400" for="fechaCaja">Día:</label>
@@ -67,12 +66,22 @@
     <div id="totales" class="text-sm font-bold"></div>
   </div>
 
-  <!-- Mapa visual de cocheras (2 filas de 15 enfrentadas) -->
-  <div id="mapaContainer" class="hidden card space-y-2">
+  <!-- Mapa visual de cocheras -->
+  <div id="mapaContainer" class="hidden card space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-      <span><b class="text-emerald-400">Verde:</b> libre · <b class="text-rose-400">Rojo:</b> por hora · <b class="text-amber-400">Amarillo:</b> estadía · Tocá libre para ingresar u ocupada para operar.</span>
-      <span id="mapaTetris"></span>
+      <span>
+        <b class="text-emerald-400">Verde:</b> libre ·
+        <b class="text-rose-400">Rojo:</b> por hora ·
+        <b class="text-amber-400">Amarillo:</b> estadía ·
+        <b class="text-violet-400">Violeta:</b> ocupado sin registrar
+      </span>
+      <div class="flex items-center gap-2">
+        <span id="mapaTetris"></span>
+        <button onclick="abrirBloqueo()" class="btn !py-1 !px-2.5 !bg-violet-700 hover:!bg-violet-600 text-xs">+ Ocupado sin registrar</button>
+        <button onclick="abrirIngresoTetris()" class="btn !py-1 !px-2.5 text-xs">+ Tetris</button>
+      </div>
     </div>
+
     <div class="overflow-x-auto pb-1">
       <div class="min-w-[920px] space-y-1.5">
         <div class="flex items-center justify-between text-[10px] text-slate-500 px-1">
@@ -80,7 +89,7 @@
           <span>Fila superior (1 → 15 hacia la izquierda)</span>
           <span>1 · Entrada →</span>
         </div>
-        <div id="mapaFilaArriba" dir="rtl" class="grid grid-cols-15 gap-1" style="grid-template-columns: repeat(15, minmax(0, 1fr));"></div>
+        <div id="mapaFilaArriba" dir="rtl" class="grid gap-1" style="grid-template-columns: repeat(15, minmax(0, 1fr));"></div>
 
         <div class="h-6 rounded-lg bg-slate-950/90 border border-dashed border-slate-800 flex items-center justify-center text-[10px] tracking-widest uppercase text-slate-500">
           Pasillo de circulación
@@ -93,6 +102,18 @@
           <span>30 →</span>
         </div>
       </div>
+    </div>
+
+    <!-- Sección Tetris / Sin número -->
+    <div id="mapaTetrisSection" class="hidden pt-3 border-t border-slate-800 space-y-2">
+      <div class="text-xs font-bold text-slate-400">En pasillo / Tetris (<span id="mapaTetrisCount">0</span>)</div>
+      <div id="mapaTetrisGrid" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <!-- Sección Ocupados sin registrar / Bloqueos -->
+    <div id="mapaBloqueosSection" class="hidden pt-3 border-t border-slate-800 space-y-2">
+      <div class="text-xs font-bold text-violet-300">Ocupados sin registrar (<span id="mapaBloqueosCount">0</span>)</div>
+      <div id="mapaBloqueosGrid" class="flex flex-wrap gap-2"></div>
     </div>
   </div>
 
@@ -148,6 +169,41 @@
     <div class="flex justify-end gap-2">
       <button onclick="modal('modalIngreso', false)" class="btn">Cancelar</button>
       <button onclick="confirmarIngreso()" class="btn !bg-emerald-600">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bloqueo / Ocupado sin registrar -->
+<div id="modalBloqueo" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold text-violet-300">Ocupado sin registrar</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="lbl">Cochera (vacío = pasillo)<input id="blqCochera" type="number" min="1" class="inp" /></label>
+      <label class="lbl">Tipo<select id="blqTipo" class="inp"><option value="auto">Auto</option><option value="camioneta">Camioneta</option></select></label>
+    </div>
+    <label class="lbl">Observación / motivo<textarea id="blqObs" rows="2" class="inp" placeholder="Ej: auto del dueño, amigo, sin cargar en turno anterior..."></textarea></label>
+    <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800">
+      <div class="flex gap-2">
+        <button id="blqLiberarBtn" onclick="liberarBloqueo()" class="hidden btn !bg-rose-700 hover:!bg-rose-600 text-xs">Liberar</button>
+        <button id="blqConvertirBtn" onclick="convertirBloqueoAIngreso()" class="hidden btn !bg-emerald-700 hover:!bg-emerald-600 text-xs">Pasar a ingreso</button>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="modal('modalBloqueo', false)" class="btn">Cancelar</button>
+        <button onclick="guardarBloqueo()" class="btn !bg-violet-600">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Reingreso de Estadía (Modal Volvió) -->
+<div id="modalVolver" class="modal">
+  <div class="box">
+    <h2 class="text-lg font-bold">Volvió · <span id="volPatente" class="font-mono text-emerald-400"></span></h2>
+    <p class="text-xs text-slate-400">Elegí en qué número de cochera lo guardás (o Tetris si no hay asignada).</p>
+    <div id="volLibres" class="grid grid-cols-6 gap-1.5 max-h-48 overflow-y-auto p-1"></div>
+    <div class="flex justify-between items-center gap-2 pt-2 border-t border-slate-800">
+      <button onclick="confirmarVolver(null)" class="btn">Dejar en Tetris</button>
+      <button onclick="modal('modalVolver', false)" class="btn">Cancelar</button>
     </div>
   </div>
 </div>
@@ -240,7 +296,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], cajaDia = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, timer;
+let db, config, activos = [], bloqueos = [], cajaDia = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, volId = null, blqId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -279,14 +335,16 @@ async function entrar(e) {
 }
 
 async function cargarTodo() {
-  const [c, a] = await Promise.all([
+  const [c, a, b] = await Promise.all([
     db.from("configuracion").select("*").eq("id", 1).single(),
-    db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false })
+    db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false }),
+    db.from("bloqueos_cochera").select("*").eq("activo", true).order("created_at", { ascending: false })
   ]);
-  const error = c.error || a.error;
+  const error = c.error || a.error || b.error;
   if (error) return console.error(error);
   config = c.data;
   activos = a.data;
+  bloqueos = b.data || [];
   await cargarCaja();
 }
 
@@ -355,22 +413,59 @@ function calcular(mov, ahora = new Date()) {
   return { total: horas * ph, adel: 0, saldo: horas * ph, resumen: `${horas} h × ${pesos(ph)}` };
 }
 
+function estadoVencimiento(mov) {
+  if (mov.modalidad !== "estadia" || !mov.hora_vencimiento) return "ok";
+  const minRest = (new Date(mov.hora_vencimiento) - new Date()) / 60000;
+  if (minRest <= 0) return "vencida";
+  if (minRest <= 60) return "por_vencer";
+  return "ok";
+}
+
+function totalOcupadosFisicos() {
+  const adentro = activos.filter(m => m.en_cochera !== false).length;
+  return adentro + bloqueos.length;
+}
+
 function celdaMapa(nro) {
+  const blq = bloqueos.find(b => Number(b.nro_cochera) === nro);
+  if (blq) {
+    const title = `#${nro} · Sin registrar (${blq.tipo_vehiculo})${blq.observaciones ? ` · ${blq.observaciones}` : ""}`;
+    return `<button dir="ltr" title="${esc(title)}" onclick="abrirBloqueo('${blq.id}')" class="rounded-lg p-1.5 text-center border transition leading-tight bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100">
+      <div class="flex items-center justify-between text-[10px] opacity-80">
+        <span>#${nro}</span>
+        <span>📌</span>
+      </div>
+      <div class="font-bold text-[10px] truncate mt-0.5">${esc(blq.observaciones || blq.tipo_vehiculo)}</div>
+    </button>`;
+  }
+
   const m = activos.find(x => Number(x.nro_cochera) === nro && x.en_cochera !== false);
   if (m) {
     const esEst = m.modalidad === "estadia";
-    const cls = esEst
-      ? "bg-amber-950/80 border-amber-500/70 hover:bg-amber-900/80 text-amber-100"
-      : "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
-    const title = `#${nro} · ${m.patente}${m.cliente_nombre ? ` · ${m.cliente_nombre}` : ""}`;
+    const ev = estadoVencimiento(m);
+    let cls = "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
+    let alerta = "";
+    if (esEst) {
+      if (ev === "vencida") {
+        cls = "bg-rose-950 border-2 border-rose-400 hover:bg-rose-900 text-rose-100";
+        alerta = "⚠️";
+      } else if (ev === "por_vencer") {
+        cls = "bg-amber-900/80 border-2 border-amber-300 hover:bg-amber-800/80 text-amber-50";
+        alerta = "⏳";
+      } else {
+        cls = "bg-amber-950/80 border-amber-500/70 hover:bg-amber-900/80 text-amber-100";
+      }
+    }
+    const title = `#${nro} · ${m.patente}${m.cliente_nombre ? ` · ${m.cliente_nombre}` : ""}${m.observaciones ? ` · ${m.observaciones}` : ""}`;
     return `<button dir="ltr" title="${esc(title)}" onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg p-1.5 text-center border transition leading-tight ${cls}">
       <div class="flex items-center justify-between text-[10px] opacity-80">
         <span>#${nro}</span>
-        <span>${m.dejo_llave ? "🔑" : ""}</span>
+        <span>${alerta || (m.dejo_llave ? "🔑" : "")}</span>
       </div>
       <div class="font-mono font-bold text-[11px] truncate mt-0.5">${esc(m.patente)}</div>
     </button>`;
   }
+
   return `<button dir="ltr" title="Cochera #${nro} libre" onclick="abrirIngresoDesdeMapa(${nro})" class="rounded-lg p-1.5 text-center border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition leading-tight">
     <div class="text-[10px] font-bold text-emerald-400">#${nro}</div>
     <div class="text-[10px] text-emerald-300/70 mt-0.5">Libre</div>
@@ -386,7 +481,7 @@ function render() {
 
   $("countHora").textContent = activos.filter(m => m.modalidad === "hora").length;
   $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
-  $("ocupacion").textContent = `${adentroCount} adentro · ${afueraCount} afuera · ${config.capacidad_total} cap.`;
+  $("ocupacion").textContent = `${adentroCount + bloqueos.length} adentro (${bloqueos.length} s/reg.) · ${afueraCount} afuera · ${config.capacidad_total} cap.`;
   ["hora","estadia","mapa","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
 
   $("filtroEstadia").classList.toggle("hidden", tab !== "estadia");
@@ -413,6 +508,35 @@ function render() {
       if (i <= cap) abajo.push(celdaMapa(i));
     }
     $("mapaFilaAbajo").innerHTML = abajo.join("");
+
+    const enTetris = activos.filter(m => !m.nro_cochera && m.en_cochera !== false);
+    $("mapaTetrisSection").classList.toggle("hidden", enTetris.length === 0);
+    $("mapaTetrisCount").textContent = enTetris.length;
+    $("mapaTetrisGrid").innerHTML = enTetris.map(m => {
+      const esEst = m.modalidad === "estadia";
+      const cls = esEst
+        ? "bg-amber-950/80 border-amber-500/70 hover:bg-amber-900/80 text-amber-100"
+        : "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
+      return `<button onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg px-3 py-1.5 border text-left transition ${cls}">
+        <div class="flex items-center gap-2">
+          <span class="font-mono font-bold text-xs">${esc(m.patente)}</span>
+          <span class="text-[10px]">${m.dejo_llave ? "🔑" : ""}</span>
+        </div>
+        <div class="text-[10px] opacity-80">${esc(esEst ? (m.cliente_nombre || "Estadía") : "Por hora")}</div>
+      </button>`;
+    }).join("");
+
+    $("mapaBloqueosSection").classList.toggle("hidden", bloqueos.length === 0);
+    $("mapaBloqueosCount").textContent = bloqueos.length;
+    $("mapaBloqueosGrid").innerHTML = bloqueos.map(b => `
+      <button onclick="abrirBloqueo('${b.id}')" class="rounded-lg px-3 py-1.5 border text-left transition bg-violet-950/80 border-violet-500/70 hover:bg-violet-900/80 text-violet-100">
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-xs">${b.nro_cochera ? "#" + b.nro_cochera : "Pasillo"}</span>
+          <span class="text-[10px] uppercase opacity-75">${esc(b.tipo_vehiculo)}</span>
+        </div>
+        <div class="text-[10px] opacity-90">${esc(b.observaciones || "Sin observación")}</div>
+      </button>
+    `).join("");
     return;
   }
 
@@ -477,26 +601,27 @@ function render() {
 
 function cambiarFiltroEst(f) { filtroEst = f; render(); }
 
+function cocheraOcupada(nro) {
+  const enMov = activos.some(m => Number(m.nro_cochera) === nro && m.en_cochera !== false);
+  const enBlq = bloqueos.some(b => Number(b.nro_cochera) === nro && b.id !== blqId);
+  return enMov || enBlq;
+}
+
 async function togglePresencia(id) {
   const m = activos.find(x => x.id === id);
   if (!m) return;
 
   if (m.en_cochera === false) {
-    const resp = prompt(`Volvió ${m.patente}. ¿En qué número de cochera lo guardás? (dejá vacío para Tetris)`, "");
-    if (resp === null) return;
-    const txt = resp.trim();
-    let nro = null;
-    if (txt !== "") {
-      nro = Number(txt);
-      if (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total) {
-        return alert("Número de cochera no válido");
+    volId = id;
+    $("volPatente").textContent = m.patente;
+    const btns = [];
+    for (let i = 1; i <= Number(config.capacidad_total); i++) {
+      if (!cocheraOcupada(i)) {
+        btns.push(`<button onclick="confirmarVolver(${i})" class="btn !py-1.5 !px-2 text-xs !bg-emerald-900/70 hover:!bg-emerald-700 border border-emerald-600/50">#${i}</button>`);
       }
     }
-    const { error } = await db.from("movimientos").update({
-      en_cochera: true,
-      nro_cochera: nro
-    }).eq("id", id);
-    if (error) return alert(error.code === "23505" ? "Esa cochera ya está ocupada" : "Error: " + error.message);
+    $("volLibres").innerHTML = btns.join("") || `<span class="col-span-6 text-xs text-slate-500">Sin cocheras numeradas libres.</span>`;
+    modal("modalVolver", true);
   } else {
     const { error } = await db.from("movimientos").update({
       en_cochera: false,
@@ -504,8 +629,71 @@ async function togglePresencia(id) {
       dejo_llave: false
     }).eq("id", id);
     if (error) return alert("Error: " + error.message);
+    await cargarTodo();
   }
+}
+
+async function confirmarVolver(nro) {
+  if (!volId) return;
+  const { error } = await db.from("movimientos").update({
+    en_cochera: true,
+    nro_cochera: nro
+  }).eq("id", volId);
+  if (error) return alert(error.code === "23505" ? "Esa cochera ya está ocupada" : "Error: " + error.message);
+  volId = null;
+  modal("modalVolver", false);
   await cargarTodo();
+}
+
+function abrirBloqueo(id = null, nroDefault = null) {
+  blqId = id;
+  const b = id ? bloqueos.find(x => x.id === id) : null;
+  $("blqCochera").value = b ? (b.nro_cochera || "") : (nroDefault || "");
+  $("blqCochera").max = config.capacidad_total;
+  $("blqTipo").value = b ? b.tipo_vehiculo : "auto";
+  $("blqObs").value = b ? (b.observaciones || "") : "";
+  $("blqLiberarBtn").classList.toggle("hidden", !b);
+  $("blqConvertirBtn").classList.toggle("hidden", !b);
+  modal("modalBloqueo", true);
+}
+
+async function guardarBloqueo() {
+  const nro = $("blqCochera").value ? Number($("blqCochera").value) : null;
+  if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  if (nro !== null && cocheraOcupada(nro)) return alert("Esa cochera ya está ocupada");
+  if (!blqId && totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
+
+  const payload = {
+    nro_cochera: nro,
+    tipo_vehiculo: $("blqTipo").value,
+    observaciones: $("blqObs").value.trim() || null,
+    activo: true
+  };
+  const { error } = blqId
+    ? await db.from("bloqueos_cochera").update(payload).eq("id", blqId)
+    : await db.from("bloqueos_cochera").insert(payload);
+  if (error) return alert(error.code === "23505" ? "Esa cochera ya está ocupada" : "Error: " + error.message);
+  modal("modalBloqueo", false);
+  await cargarTodo();
+}
+
+async function liberarBloqueo() {
+  if (!blqId) return;
+  const { error } = await db.from("bloqueos_cochera").update({ activo: false }).eq("id", blqId);
+  if (error) return alert("Error: " + error.message);
+  modal("modalBloqueo", false);
+  await cargarTodo();
+}
+
+async function convertirBloqueoAIngreso() {
+  const b = bloqueos.find(x => x.id === blqId);
+  if (!b) return;
+  const nro = b.nro_cochera;
+  const tipo = b.tipo_vehiculo;
+  const obs = b.observaciones || "";
+  await db.from("bloqueos_cochera").update({ activo: false }).eq("id", blqId);
+  modal("modalBloqueo", false);
+  prepararModalIngreso({ patente: "", nro, tipo, obs, pedirPatente: true });
 }
 
 function toggleAdelanto() {
@@ -521,17 +709,17 @@ function toggleAdelanto() {
   }
 }
 
-function abrirIngresoDesdeMapa(nro) {
-  if (activos.filter(m => m.en_cochera !== false).length >= config.capacidad_total) return alert("Cochera llena");
-  pendiente = "";
-  $("ingPatente").textContent = `Cochera #${nro}`;
-  $("ingPatenteInputWrap").classList.remove("hidden");
-  $("ingPatenteInput").value = "";
-  $("ingTipo").value = "auto";
+function prepararModalIngreso({ patente = "", nro = null, tipo = "auto", obs = "", pedirPatente = false }) {
+  pendiente = patente;
+  $("ingPatente").textContent = patente || (nro ? `Cochera #${nro}` : "Tetris");
+  $("ingPatenteInputWrap").classList.toggle("hidden", !pedirPatente);
+  $("ingPatenteInput").value = patente;
+  $("ingTipo").value = tipo;
   $("ingModalidad").value = "hora";
-  $("ingCochera").value = nro;
+  $("ingCochera").value = nro || "";
   $("ingCochera").max = config.capacidad_total;
-  $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
+  $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = "";
+  $("ingObs").value = obs;
   $("ingCantEstadias").value = 1;
   $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
   $("ingAdelantoMetodo").value = "efectivo";
@@ -541,6 +729,16 @@ function abrirIngresoDesdeMapa(nro) {
   modal("modalIngreso", true);
 }
 
+function abrirIngresoDesdeMapa(nro) {
+  if (totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
+  prepararModalIngreso({ nro, pedirPatente: true });
+}
+
+function abrirIngresoTetris() {
+  if (totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
+  prepararModalIngreso({ nro: null, pedirPatente: true });
+}
+
 async function procesarPatente(e) {
   e.preventDefault();
   const p = normalizar($("patente").value);
@@ -548,21 +746,8 @@ async function procesarPatente(e) {
   const mov = activos.find(m => m.patente === p);
   if (mov) return abrirCobro(mov.id);
   if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(p)) return alert("Patente no válida");
-  if (activos.filter(m => m.en_cochera !== false).length >= config.capacidad_total) return alert("Cochera llena");
-  pendiente = p;
-  $("ingPatente").textContent = p;
-  $("ingPatenteInputWrap").classList.add("hidden");
-  $("ingTipo").value = "auto";
-  $("ingModalidad").value = "hora";
-  $("ingCochera").value = $("ingModelo").value = $("ingColor").value = $("ingNombre").value = $("ingTelefono").value = $("ingObs").value = "";
-  $("ingCochera").max = config.capacidad_total;
-  $("ingCantEstadias").value = 1;
-  $("ingLlave").checked = $("ingPagaAdelantado").checked = false;
-  $("ingAdelantoMetodo").value = "efectivo";
-  $("ingHistorial").classList.add("hidden");
-  $("ingUltimaObs").classList.add("hidden");
-  toggleAdelanto();
-  modal("modalIngreso", true);
+  if (totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
+  prepararModalIngreso({ patente: p, pedirPatente: false });
 
   const { data: hist, error } = await db
     .from("movimientos")
