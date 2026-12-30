@@ -340,11 +340,11 @@ async function cargarTodo() {
     db.from("movimientos").select("*").eq("estado", "adentro").order("hora_ingreso", { ascending: false }),
     db.from("bloqueos_cochera").select("*").eq("activo", true).order("created_at", { ascending: false })
   ]);
-  const error = c.error || a.error || b.error;
-  if (error) return console.error(error);
+  if (c.error || a.error) return console.error(c.error || a.error);
+  if (b.error) console.error("Error bloqueos_cochera:", b.error);
   config = c.data;
-  activos = a.data;
-  bloqueos = b.data || [];
+  activos = a.data || [];
+  bloqueos = b.error ? [] : (b.data || []);
   await cargarCaja();
 }
 
