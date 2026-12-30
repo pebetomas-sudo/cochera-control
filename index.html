@@ -41,11 +41,20 @@
     <button class="btn !bg-emerald-600">Buscar / operar</button>
   </form>
 
-  <div class="flex flex-wrap gap-2">
-    <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
-    <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
-    <button id="tab-mapa" onclick="cambiarTab('mapa')" class="btn">Mapa</button>
-    <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap gap-2">
+      <button id="tab-hora" onclick="cambiarTab('hora')" class="btn">Por hora (<span id="countHora">0</span>)</button>
+      <button id="tab-estadia" onclick="cambiarTab('estadia')" class="btn">Estadías (<span id="countEstadia">0</span>)</button>
+      <button id="tab-mapa" onclick="cambiarTab('mapa')" class="btn">Mapa</button>
+      <button id="tab-caja" onclick="cambiarTab('caja')" class="btn">Caja / Historial</button>
+    </div>
+
+    <!-- Filtro de presencia en Estadías -->
+    <div id="filtroEstadia" class="hidden flex gap-1.5 text-xs">
+      <button id="f-todos" onclick="cambiarFiltroEst('todos')" class="btn !py-1.5 !px-3 !bg-indigo-600">Todas</button>
+      <button id="f-adentro" onclick="cambiarFiltroEst('adentro')" class="btn !py-1.5 !px-3">Adentro</button>
+      <button id="f-afuera" onclick="cambiarFiltroEst('afuera')" class="btn !py-1.5 !px-3">Afuera</button>
+    </div>
   </div>
 
   <!-- Selector de fecha y totales (solo en pestaña Caja / Historial) -->
@@ -58,13 +67,33 @@
     <div id="totales" class="text-sm font-bold"></div>
   </div>
 
-  <!-- Mapa visual de cocheras (solo en pestaña Mapa) -->
-  <div id="mapaContainer" class="hidden card space-y-3">
+  <!-- Mapa visual de cocheras (2 filas de 15 enfrentadas) -->
+  <div id="mapaContainer" class="hidden card space-y-2">
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-      <span>Tocá una <b class="text-emerald-400">libre</b> para ingresar o una <b class="text-rose-400">ocupada</b> para cobrar / salir.</span>
+      <span><b class="text-emerald-400">Verde:</b> libre · <b class="text-rose-400">Rojo:</b> por hora · <b class="text-amber-400">Amarillo:</b> estadía · Tocá libre para ingresar u ocupada para operar.</span>
       <span id="mapaTetris"></span>
     </div>
-    <div id="mapaGrid" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3"></div>
+    <div class="overflow-x-auto pb-1">
+      <div class="min-w-[920px] space-y-1.5">
+        <div class="flex items-center justify-between text-[10px] text-slate-500 px-1">
+          <span>← Fondo / 15</span>
+          <span>Fila superior (1 → 15 hacia la izquierda)</span>
+          <span>1 · Entrada →</span>
+        </div>
+        <div id="mapaFilaArriba" dir="rtl" class="grid grid-cols-15 gap-1" style="grid-template-columns: repeat(15, minmax(0, 1fr));"></div>
+
+        <div class="h-6 rounded-lg bg-slate-950/90 border border-dashed border-slate-800 flex items-center justify-center text-[10px] tracking-widest uppercase text-slate-500">
+          Pasillo de circulación
+        </div>
+
+        <div id="mapaFilaAbajo" class="grid gap-1" style="grid-template-columns: repeat(15, minmax(0, 1fr));"></div>
+        <div class="flex items-center justify-between text-[10px] text-slate-500 px-1">
+          <span>← 16</span>
+          <span>Fila inferior (16 → 30 hacia la derecha)</span>
+          <span>30 →</span>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Tabla -->
@@ -85,7 +114,6 @@
       <label class="lbl">Patente<input id="ingPatenteInput" class="inp font-mono uppercase text-lg" placeholder="Ej: AB123CD" oninput="this.value = this.value.toUpperCase()" /></label>
     </div>
 
-    <!-- Cartel de historial de la patente -->
     <div id="ingHistorial" class="hidden rounded-xl bg-slate-950 border border-indigo-500/40 p-3 text-xs space-y-1">
       <p id="ingVisitas" class="font-bold text-indigo-300"></p>
       <p id="ingUltimaObs" class="hidden text-amber-200/90"></p>
@@ -173,12 +201,12 @@
 <!-- Cobro -->
 <div id="modalCobro" class="modal">
   <div class="box">
-    <h2 class="text-lg font-bold">Cobrar / Salir · <span id="cobPatente" class="font-mono text-amber-400"></span></h2>
+    <h2 class="text-lg font-bold">Cobrar / Finalizar · <span id="cobPatente" class="font-mono text-amber-400"></span></h2>
     <p id="cobDetalle" class="text-sm text-slate-300"></p>
     <p id="cobAdelantoInfo" class="hidden text-xs text-emerald-400 font-bold"></p>
     <label class="lbl">Monto a cobrar ahora ($)<input id="cobMonto" type="number" min="0" class="inp text-lg font-bold" /></label>
     <label class="lbl">Método<select id="cobMetodo" class="inp"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia / Mercado Pago</option></select></label>
-    <label class="text-sm flex items-center gap-2"><input id="cobOk" type="checkbox" /> Confirmo el pago / entrega del vehículo</label>
+    <label class="text-sm flex items-center gap-2"><input id="cobOk" type="checkbox" /> Confirmo el pago / fin de la estadía</label>
     <div class="flex justify-end gap-2">
       <button onclick="modal('modalCobro', false)" class="btn">Cancelar</button>
       <button onclick="confirmarCobro()" class="btn !bg-amber-600">Finalizar</button>
@@ -212,7 +240,7 @@ const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
-let db, config, activos = [], cajaDia = [], tab = "hora", pendiente = "", cobro = null, editId = null, renId = null, timer;
+let db, config, activos = [], cajaDia = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, timer;
 
 const $ = (id) => document.getElementById(id);
 const normalizar = (v) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -327,43 +355,64 @@ function calcular(mov, ahora = new Date()) {
   return { total: horas * ph, adel: 0, saldo: horas * ph, resumen: `${horas} h × ${pesos(ph)}` };
 }
 
+function celdaMapa(nro) {
+  const m = activos.find(x => Number(x.nro_cochera) === nro && x.en_cochera !== false);
+  if (m) {
+    const esEst = m.modalidad === "estadia";
+    const cls = esEst
+      ? "bg-amber-950/80 border-amber-500/70 hover:bg-amber-900/80 text-amber-100"
+      : "bg-rose-950/80 border-rose-500/70 hover:bg-rose-900/80 text-rose-100";
+    const title = `#${nro} · ${m.patente}${m.cliente_nombre ? ` · ${m.cliente_nombre}` : ""}`;
+    return `<button dir="ltr" title="${esc(title)}" onclick="${esEst ? `togglePresencia('${m.id}')` : `abrirCobro('${m.id}')`}" class="rounded-lg p-1.5 text-center border transition leading-tight ${cls}">
+      <div class="flex items-center justify-between text-[10px] opacity-80">
+        <span>#${nro}</span>
+        <span>${m.dejo_llave ? "🔑" : ""}</span>
+      </div>
+      <div class="font-mono font-bold text-[11px] truncate mt-0.5">${esc(m.patente)}</div>
+    </button>`;
+  }
+  return `<button dir="ltr" title="Cochera #${nro} libre" onclick="abrirIngresoDesdeMapa(${nro})" class="rounded-lg p-1.5 text-center border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition leading-tight">
+    <div class="text-[10px] font-bold text-emerald-400">#${nro}</div>
+    <div class="text-[10px] text-emerald-300/70 mt-0.5">Libre</div>
+  </button>`;
+}
+
 function render() {
   if (!config) return;
   const texto = $("patente").value.trim().toLowerCase();
   const pat = normalizar(texto);
+  const adentroCount = activos.filter(m => m.en_cochera !== false).length;
+  const afueraCount = activos.length - adentroCount;
+
   $("countHora").textContent = activos.filter(m => m.modalidad === "hora").length;
   $("countEstadia").textContent = activos.filter(m => m.modalidad === "estadia").length;
-  $("ocupacion").textContent = `${activos.length} / ${config.capacidad_total} ocupadas`;
+  $("ocupacion").textContent = `${adentroCount} adentro · ${afueraCount} afuera · ${config.capacidad_total} cap.`;
   ["hora","estadia","mapa","caja"].forEach(t => $(`tab-${t}`).classList.toggle("!bg-indigo-600", t === tab));
+
+  $("filtroEstadia").classList.toggle("hidden", tab !== "estadia");
+  ["todos","adentro","afuera"].forEach(f => $(`f-${f}`).classList.toggle("!bg-indigo-600", f === filtroEst));
 
   $("cajaHeader").classList.toggle("hidden", tab !== "caja");
   $("mapaContainer").classList.toggle("hidden", tab !== "mapa");
   $("tablaContainer").classList.toggle("hidden", tab === "mapa");
 
   if (tab === "mapa") {
-    const sinAsignar = activos.filter(m => !m.nro_cochera).length;
-    $("mapaTetris").textContent = sinAsignar ? `Sin número (Tetris): ${sinAsignar}` : "";
-    const cards = [];
-    for (let i = 1; i <= Number(config.capacidad_total); i++) {
-      const m = activos.find(x => Number(x.nro_cochera) === i);
-      if (m) {
-        const esEst = m.modalidad === "estadia";
-        cards.push(`<button onclick="abrirCobro('${m.id}')" class="rounded-xl p-3 text-left border transition ${esEst ? "bg-amber-950/70 border-amber-600/60 hover:bg-amber-900/70" : "bg-rose-950/70 border-rose-600/60 hover:bg-rose-900/70"}">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-300">#${i}</span>
-            <span class="text-xs">${m.dejo_llave ? "🔑" : ""}</span>
-          </div>
-          <div class="font-mono font-bold text-sm mt-1">${esc(m.patente)}</div>
-          <div class="text-[11px] text-slate-300 truncate">${esc(m.modalidad === "estadia" ? (m.cliente_nombre || "Estadía") : "Por hora")}</div>
-        </button>`);
-      } else {
-        cards.push(`<button onclick="abrirIngresoDesdeMapa(${i})" class="rounded-xl p-3 text-left border bg-emerald-950/40 border-emerald-700/50 hover:bg-emerald-900/40 transition">
-          <span class="text-xs font-bold text-emerald-400">#${i}</span>
-          <div class="text-xs text-emerald-300/80 mt-2">Libre</div>
-        </button>`);
-      }
+    const sinAsignar = activos.filter(m => !m.nro_cochera && m.en_cochera !== false).length;
+    const cap = Number(config.capacidad_total);
+    const info = [];
+    if (sinAsignar) info.push(`Tetris: ${sinAsignar}`);
+    if (afueraCount) info.push(`Estadías afuera: ${afueraCount}`);
+    $("mapaTetris").textContent = info.join(" · ");
+
+    const arriba = [];
+    for (let i = 1; i <= Math.min(15, cap); i++) arriba.push(celdaMapa(i));
+    $("mapaFilaArriba").innerHTML = arriba.join("");
+
+    const abajo = [];
+    for (let i = 16; i <= Math.max(30, cap); i++) {
+      if (i <= cap) abajo.push(celdaMapa(i));
     }
-    $("mapaGrid").innerHTML = cards.join("");
+    $("mapaFilaAbajo").innerHTML = abajo.join("");
     return;
   }
 
@@ -385,19 +434,28 @@ function render() {
     titulos = ["Vehículo / Cliente","Cochera","Llave","Ingreso / Venc.","Importe","Acciones"];
     filas = activos
       .filter(m => m.modalidad === tab)
+      .filter(m => {
+        if (tab !== "estadia" || filtroEst === "todos") return true;
+        const afuera = m.en_cochera === false;
+        return filtroEst === "afuera" ? afuera : !afuera;
+      })
       .filter(m => !texto || (pat && m.patente.includes(pat)) || `${m.modelo || ""} ${m.color || ""} ${m.cliente_nombre || ""} ${m.observaciones || ""}`.toLowerCase().includes(texto))
       .map(m => {
         const c = calcular(m);
         const wa = waLink(m.cliente_telefono, m.patente);
-        return `<tr>
+        const afuera = m.en_cochera === false;
+        return `<tr class="${afuera ? "bg-sky-950/20" : ""}">
           <td>
-            <b class="font-mono">${esc(m.patente)}</b>
+            <div class="flex items-center gap-2">
+              <b class="font-mono">${esc(m.patente)}</b>
+              ${m.modalidad === "estadia" ? (afuera ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-600/30 text-sky-300 border border-sky-500/40 font-bold">AFUERA</span>` : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 font-bold">ADENTRO</span>`) : ""}
+            </div>
             <div class="text-xs text-slate-400">${esc([m.tipo_vehiculo, m.modelo, m.color].filter(Boolean).join(" · "))}</div>
             ${m.cliente_nombre || m.cliente_telefono ? `<div class="text-xs text-indigo-300 mt-1">${esc(m.cliente_nombre || "")}${m.cliente_telefono ? ` · ${esc(m.cliente_telefono)}` : ""}${wa ? ` <a href="${wa}" target="_blank" class="underline text-emerald-400 ml-1">WA</a>` : ""}</div>` : ""}
             ${m.observaciones ? `<div class="text-xs text-amber-200/80 mt-0.5">📝 ${esc(m.observaciones)}</div>` : ""}
           </td>
-          <td>${m.nro_cochera ? "#" + m.nro_cochera : "Tetris"}</td>
-          <td>${m.dejo_llave ? "Sí" : "No"}</td>
+          <td>${m.nro_cochera && !afuera ? "#" + m.nro_cochera : "Tetris"}</td>
+          <td>${m.dejo_llave && !afuera ? "Sí" : "No"}</td>
           <td class="text-xs">${fechaHora(m.hora_ingreso)}${m.hora_vencimiento ? `<div class="text-amber-300">Vence ${fechaHora(m.hora_vencimiento)}</div>` : ""}</td>
           <td>
             <b>${pesos(c.saldo)}</b>
@@ -405,15 +463,49 @@ function render() {
             ${c.adel > 0 ? `<div class="text-xs text-emerald-400">Adelanto: ${pesos(c.adel)}</div>` : ""}
           </td>
           <td class="flex flex-wrap gap-2">
+            ${m.modalidad === "estadia" ? `<button onclick="togglePresencia('${m.id}')" class="btn ${afuera ? "!bg-emerald-700 hover:!bg-emerald-600" : "!bg-sky-700 hover:!bg-sky-600"} !px-3">${afuera ? "Volvió" : "Salió"}</button>` : ""}
             ${m.modalidad === "estadia" ? `<button onclick="abrirRenovar('${m.id}')" class="btn !bg-indigo-700 hover:!bg-indigo-600 !px-3">+ Días</button>` : ""}
             <button onclick="abrirEditar('${m.id}')" class="btn !px-3">Editar</button>
-            <button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600 !px-3">${c.saldo === 0 && c.adel > 0 ? "Salir" : "Cobrar"}</button>
+            <button onclick="abrirCobro('${m.id}')" class="btn !bg-amber-600 !px-3">${c.saldo === 0 && c.adel > 0 ? "Finalizar" : "Cobrar"}</button>
           </td>
         </tr>`;
       });
   }
   $("thead").innerHTML = `<tr>${titulos.map(t => `<th>${t}</th>`).join("")}</tr>`;
   $("tbody").innerHTML = filas.join("") || `<tr><td colspan="6" class="text-center text-slate-500">Sin registros.</td></tr>`;
+}
+
+function cambiarFiltroEst(f) { filtroEst = f; render(); }
+
+async function togglePresencia(id) {
+  const m = activos.find(x => x.id === id);
+  if (!m) return;
+
+  if (m.en_cochera === false) {
+    const resp = prompt(`Volvió ${m.patente}. ¿En qué número de cochera lo guardás? (dejá vacío para Tetris)`, "");
+    if (resp === null) return;
+    const txt = resp.trim();
+    let nro = null;
+    if (txt !== "") {
+      nro = Number(txt);
+      if (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total) {
+        return alert("Número de cochera no válido");
+      }
+    }
+    const { error } = await db.from("movimientos").update({
+      en_cochera: true,
+      nro_cochera: nro
+    }).eq("id", id);
+    if (error) return alert(error.code === "23505" ? "Esa cochera ya está ocupada" : "Error: " + error.message);
+  } else {
+    const { error } = await db.from("movimientos").update({
+      en_cochera: false,
+      nro_cochera: null,
+      dejo_llave: false
+    }).eq("id", id);
+    if (error) return alert("Error: " + error.message);
+  }
+  await cargarTodo();
 }
 
 function toggleAdelanto() {
@@ -430,7 +522,7 @@ function toggleAdelanto() {
 }
 
 function abrirIngresoDesdeMapa(nro) {
-  if (activos.length >= config.capacidad_total) return alert("Cochera llena");
+  if (activos.filter(m => m.en_cochera !== false).length >= config.capacidad_total) return alert("Cochera llena");
   pendiente = "";
   $("ingPatente").textContent = `Cochera #${nro}`;
   $("ingPatenteInputWrap").classList.remove("hidden");
@@ -456,7 +548,7 @@ async function procesarPatente(e) {
   const mov = activos.find(m => m.patente === p);
   if (mov) return abrirCobro(mov.id);
   if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(p)) return alert("Patente no válida");
-  if (activos.length >= config.capacidad_total) return alert("Cochera llena");
+  if (activos.filter(m => m.en_cochera !== false).length >= config.capacidad_total) return alert("Cochera llena");
   pendiente = p;
   $("ingPatente").textContent = p;
   $("ingPatenteInputWrap").classList.add("hidden");
@@ -528,6 +620,7 @@ async function confirmarIngreso() {
     monto_adelantado: montoAdel,
     metodo_adelanto: pagaAdel ? $("ingAdelantoMetodo").value : null,
     fecha_adelanto: pagaAdel ? ahora.toISOString() : null,
+    en_cochera: true,
     hora_ingreso: ahora.toISOString(),
     hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora, cant).toISOString() : null
   });
