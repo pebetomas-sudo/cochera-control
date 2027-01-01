@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Cochera · Gestión de Cobros</title>
+<link rel="icon" type="image/webp" href="flash_mcqueen.webp" />
+<link rel="apple-touch-icon" href="flash_mcqueen.webp" />
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style type="text/tailwindcss">
@@ -131,6 +133,10 @@
 <div id="modalIngreso" class="modal">
   <div class="box">
     <h2 class="text-lg font-bold">Ingreso · <span id="ingPatente" class="font-mono text-emerald-400"></span></h2>
+
+    <button id="btnPasarABloqueo" type="button" onclick="cambiarIngresoABloqueo()" class="hidden w-full btn !bg-violet-900/70 hover:!bg-violet-800 border border-violet-500/50 text-violet-100 text-xs">
+      📌 ¿No sabés la patente? Marcar como ocupado sin registrar
+    </button>
 
     <div id="ingPatenteInputWrap" class="hidden">
       <label class="lbl">Patente<input id="ingPatenteInput" class="inp font-mono uppercase text-lg" placeholder="Ej: AB123CD" oninput="this.value = this.value.toUpperCase()" /></label>
@@ -684,8 +690,8 @@ function render() {
 
 function cambiarFiltroEst(f) { filtroEst = f; render(); }
 
-function cocheraOcupada(nro) {
-  const enMov = activos.some(m => Number(m.nro_cochera) === nro && m.en_cochera !== false);
+function cocheraOcupada(nro, excluirMovId = null) {
+  const enMov = activos.some(m => Number(m.nro_cochera) === nro && m.en_cochera !== false && m.id !== excluirMovId);
   const enBlq = bloqueos.some(b => Number(b.nro_cochera) === nro && b.id !== blqId);
   return enMov || enBlq;
 }
@@ -796,6 +802,7 @@ function prepararModalIngreso({ patente = "", nro = null, tipo = "auto", obs = "
   pendiente = patente;
   $("ingPatente").textContent = patente || (nro ? `Cochera #${nro}` : "Tetris");
   $("ingPatenteInputWrap").classList.toggle("hidden", !pedirPatente);
+  $("btnPasarABloqueo").classList.toggle("hidden", !pedirPatente);
   $("ingPatenteInput").value = patente;
   $("ingTipo").value = tipo;
   $("ingModalidad").value = "hora";
@@ -820,6 +827,12 @@ function abrirIngresoDesdeMapa(nro) {
 function abrirIngresoTetris() {
   if (totalOcupadosFisicos() >= config.capacidad_total) return alert("Cochera llena");
   prepararModalIngreso({ nro: null, pedirPatente: true });
+}
+
+function cambiarIngresoABloqueo() {
+  const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
+  modal("modalIngreso", false);
+  abrirBloqueo(null, nro);
 }
 
 function ingresoDesdeCliente(p) {
@@ -873,6 +886,7 @@ async function confirmarIngreso() {
   const modalidad = $("ingModalidad").value;
   const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
   if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  if (nro !== null && cocheraOcupada(nro)) return alert("Esa cochera ya está ocupada");
   const cant = Math.max(1, Math.floor(Number($("ingCantEstadias").value || 1)));
   const pagaAdel = modalidad === "estadia" && $("ingPagaAdelantado").checked;
   const cam = $("ingTipo").value === "camioneta";
@@ -976,6 +990,7 @@ async function guardarEdicion() {
   if (!/^([A-Z]{3}\d{3}|[A-Z]{2}\d{3}[A-Z]{2})$/.test(p)) return alert("Patente no válida");
   const nro = $("edCochera").value ? Number($("edCochera").value) : null;
   if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
+  if (nro !== null && cocheraOcupada(nro, editId)) return alert("Esa cochera ya está ocupada");
   const mod = $("edModalidad").value;
   const cambios = {
     patente: p,
