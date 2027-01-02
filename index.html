@@ -336,11 +336,15 @@ function enviarASheets(mov) {
   }).catch(err => console.error("Error enviando a Sheets:", err));
 }
 
-function waLink(tel, patente) {
+function waLink(tel, patente, nombre = "", modelo = "") {
   const num = String(tel || "").replace(/\D/g, "");
   if (!num) return "";
   const full = num.startsWith("54") ? num : "549" + num;
-  const txt = encodeURIComponent(`Hola, te escribimos de la cochera por el vehículo ${patente}.`);
+  const saludo = nombre ? `Hola ${nombre.trim()}!` : "Hola!";
+  const vehiculo = modelo ? `el ${modelo.trim()}` : `el vehículo ${patente}`;
+  const txt = encodeURIComponent(
+    `${saludo} Te escribo de la cochera por ${vehiculo}. Te aviso que hoy cerramos a las 23:00 y reabrimos mañana a las 8:00. Por las dudas de que no te quede afuera el auto ¡Saludos!`
+  );
   return `https://wa.me/${full}?text=${txt}`;
 }
 
@@ -646,7 +650,7 @@ function render() {
     titulos = ["Patente / Vehículo","Cliente","Visitas","Última vez","Acción"];
     filas = filtrados.map(c => {
       const yaAdentro = activos.some(m => m.patente === c.patente);
-      const wa = waLink(c.cliente_telefono, c.patente);
+      const wa = waLink(c.cliente_telefono, c.patente, c.cliente_nombre, c.modelo);
       return `<tr>
         <td>
           <b class="font-mono">${esc(c.patente)}</b>
@@ -678,7 +682,7 @@ function render() {
       .filter(m => !texto || (pat && m.patente.includes(pat)) || `${m.modelo || ""} ${m.color || ""} ${m.cliente_nombre || ""} ${m.observaciones || ""}`.toLowerCase().includes(texto))
       .map(m => {
         const c = calcular(m);
-        const wa = waLink(m.cliente_telefono, m.patente);
+        const wa = waLink(m.cliente_telefono, m.patente, m.cliente_nombre, m.modelo);
         const afuera = m.en_cochera === false;
         return `<tr class="${afuera ? "bg-sky-950/20" : ""}">
           <td>
