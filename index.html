@@ -301,6 +301,7 @@
 <script>
 const SUPABASE_URL = "https://pbuokrppefmxbcdpxqek.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pUKiXy2kFzOB8KETdm8zVw_DTJPEF5T";
+const SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzrKGBwC5EfaxC5ISRtdJLDnjNd1I45mHwtqsMi4_efJxrX3vSra7WEhz6laENvbQ/exec";
 const CAMPOS = ["hora_auto","hora_camioneta","estadia_auto","estadia_camioneta","tolerancia_minutos","capacidad_total","hora_vencimiento_estadia"];
 
 let db, config, activos = [], bloqueos = [], cajaDia = [], historialClientes = [], tab = "hora", filtroEst = "todos", pendiente = "", cobro = null, editId = null, renId = null, volId = null, blqId = null, timer;
@@ -312,6 +313,28 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const hora = (f) => new Date(f).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
 const fechaHora = (f) => new Date(f).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const fechaLocalISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+function enviarASheets(mov) {
+  if (!SHEETS_WEBHOOK_URL) return;
+  const ahora = new Date();
+  const payload = {
+    fecha: fechaLocalISO(ahora).split("-").reverse().join("/"),
+    hora: ahora.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }),
+    patente: mov.patente || "",
+    tipo_vehiculo: mov.tipo_vehiculo || "",
+    modalidad: mov.modalidad || "",
+    concepto: mov.concepto || "",
+    metodo: mov.metodo || "",
+    monto: Number(mov.monto || 0),
+    observaciones: mov.observaciones || ""
+  };
+  fetch(SHEETS_WEBHOOK_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  }).catch(err => console.error("Error enviando a Sheets:", err));
+}
 
 function waLink(tel, patente) {
   const num = String(tel || "").replace(/\D/g, "");
@@ -884,18 +907,21 @@ async function confirmarIngreso() {
 
   const ahora = new Date();
   const modalidad = $("ingModalidad").value;
+  const tipoVehiculo = $("ingTipo").value;
   const nro = $("ingCochera").value ? Number($("ingCochera").value) : null;
   if (nro !== null && (!Number.isInteger(nro) || nro < 1 || nro > config.capacidad_total)) return alert("Número de cochera no válido");
   if (nro !== null && cocheraOcupada(nro)) return alert("Esa cochera ya está ocupada");
   const cant = Math.max(1, Math.floor(Number($("ingCantEstadias").value || 1)));
   const pagaAdel = modalidad === "estadia" && $("ingPagaAdelantado").checked;
-  const cam = $("ingTipo").value === "camioneta";
+  const cam = tipoVehiculo === "camioneta";
   const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
   const montoAdel = pagaAdel ? unit * cant : 0;
+  const metodoAdel = pagaAdel ? $("ingAdelantoMetodo").value : null;
+  const obs = $("ingObs").value.trim() || null;
 
   const { error } = await db.from("movimientos").insert({
     patente: patFinal,
-    tipo_vehiculo: $("ingTipo").value,
+    tipo_vehiculo: tipoVehiculo,
     modalidad,
     nro_cochera: nro,
     dejo_llave: $("ingLlave").checked,
@@ -903,15 +929,28 @@ async function confirmarIngreso() {
     color: $("ingColor").value.trim() || null,
     cliente_nombre: $("ingNombre").value.trim() || null,
     cliente_telefono: $("ingTelefono").value.trim() || null,
-    observaciones: $("ingObs").value.trim() || null,
+    observaciones: obs,
     monto_adelantado: montoAdel,
-    metodo_adelanto: pagaAdel ? $("ingAdelantoMetodo").value : null,
+    metodo_adelanto: metodoAdel,
     fecha_adelanto: pagaAdel ? ahora.toISOString() : null,
     en_cochera: true,
     hora_ingreso: ahora.toISOString(),
     hora_vencimiento: modalidad === "estadia" ? vencimiento(ahora, cant).toISOString() : null
   });
   if (error) return alert(error.code === "23505" ? "Esa patente o cochera ya está ocupada" : "Error: " + error.message);
+
+  if (pagaAdel && montoAdel > 0) {
+    enviarASheets({
+      patente: patFinal,
+      tipo_vehiculo: tipoVehiculo,
+      modalidad: "estadia",
+      concepto: `adelanto estadía (${cant} d)`,
+      metodo: metodoAdel,
+      monto: montoAdel,
+      observaciones: obs || ""
+    });
+  }
+
   $("patente").value = "";
   modal("modalIngreso", false);
   await cargarTodo();
@@ -950,17 +989,32 @@ async function confirmarRenovar() {
   const paga = $("renPaga").checked;
   const cam = m.tipo_vehiculo === "camioneta";
   const unit = Number(cam ? config.estadia_camioneta : config.estadia_auto);
+  const montoRen = unit * cant;
+  const metodoRen = $("renMetodo").value;
   const nuevoVenc = new Date(m.hora_vencimiento || new Date());
   nuevoVenc.setDate(nuevoVenc.getDate() + cant);
 
   const cambios = { hora_vencimiento: nuevoVenc.toISOString() };
   if (paga) {
-    cambios.monto_adelantado = Number(m.monto_adelantado || 0) + unit * cant;
-    cambios.metodo_adelanto = $("renMetodo").value;
+    cambios.monto_adelantado = Number(m.monto_adelantado || 0) + montoRen;
+    cambios.metodo_adelanto = metodoRen;
     cambios.fecha_adelanto = new Date().toISOString();
   }
   const { error } = await db.from("movimientos").update(cambios).eq("id", renId);
   if (error) return alert("Error: " + error.message);
+
+  if (paga && montoRen > 0) {
+    enviarASheets({
+      patente: m.patente,
+      tipo_vehiculo: m.tipo_vehiculo,
+      modalidad: "estadia",
+      concepto: `renovación estadía (+${cant} d)`,
+      metodo: metodoRen,
+      monto: montoRen,
+      observaciones: m.observaciones || ""
+    });
+  }
+
   modal("modalRenovar", false);
   await cargarTodo();
 }
@@ -1040,16 +1094,32 @@ async function confirmarCobro() {
   if (!$("cobOk").checked) return alert("Marcá la confirmación");
   const monto = Number($("cobMonto").value);
   if ($("cobMonto").value === "" || monto < 0) return alert("Monto no válido");
+  const metodo = $("cobMetodo").value;
+  const movRef = activos.find(m => m.id === cobro.id);
+
   const { data, error } = await db.from("movimientos").update({
     hora_egreso: cobro.fecha.toISOString(),
     monto_calculado: cobro.total,
     monto_cobrado: monto,
-    metodo_pago: $("cobMetodo").value,
+    metodo_pago: metodo,
     pago_confirmado: true,
     estado: "finalizado"
   }).eq("id", cobro.id).eq("estado", "adentro").select();
   if (error) return alert("Error: " + error.message);
   if (!data.length) alert("Ese vehículo ya había sido finalizado");
+
+  if (data.length && monto > 0 && movRef) {
+    enviarASheets({
+      patente: movRef.patente,
+      tipo_vehiculo: movRef.tipo_vehiculo,
+      modalidad: movRef.modalidad,
+      concepto: Number(movRef.monto_adelantado || 0) > 0 ? "excedente / saldo" : movRef.modalidad,
+      metodo,
+      monto,
+      observaciones: movRef.observaciones || ""
+    });
+  }
+
   $("patente").value = "";
   modal("modalCobro", false);
   await cargarTodo();
